@@ -280,6 +280,17 @@ button { font: inherit; color: inherit; }
 .field :is(select, .wide) { width: 190px; text-align: left; }
 .field input[aria-invalid='true'] { border-color: #ff8577; }
 .btn.danger { color: #ff9d92; }
+.scale-example { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.scale-example svg { display: block; width: 100%; max-height: 150px; }
+.scale-example .walls { fill: rgba(255, 255, 255, 0.05); stroke: #cfc8bd; stroke-width: 9; }
+.scale-example line { stroke: #ec5a93; stroke-width: 3; }
+.scale-example circle { fill: #fff; stroke: #ec5a93; stroke-width: 3; }
+.scale-example text { fill: var(--ink); font-size: 17px; font-weight: 700; text-anchor: middle; }
+.scale-example text.room { fill: var(--muted); font-size: 11px; }
+.scale-example figcaption { margin-top: 10px; font-size: 14px; }
+.scale-example ol { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
+.tilted summary { color: var(--muted); font-size: 13px; cursor: pointer; }
+.tilted .btn { margin-top: 8px; }
 .link { padding: 4px 6px; background: none; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
 .dimensions { margin: 0; padding: 0; list-style: none; }
 .dimensions li {

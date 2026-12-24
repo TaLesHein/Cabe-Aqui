@@ -9,6 +9,7 @@ import type { Reference } from '../reader/manual'
 import type { Reading } from '../reader/reading'
 import { formatNumber, parseMeters } from './format'
 import type { Tool } from './PlanOverlay'
+import { ScaleExample } from './ScaleExample'
 import { STEPS, type Step } from './steps'
 
 const TOOLS: { tool: Tool; name: string; hint: string }[] = [
@@ -22,8 +23,6 @@ const TOOLS: { tool: Tool; name: string; hint: string }[] = [
   { tool: 'fit', name: 'Encaixar', hint: 'O desenho inteiro saiu do lugar? Arraste os quatro pontos até as paredes encaixarem.' },
 ]
 
-const LINE_HINT =
-  'Ache uma medida escrita na planta, quanto maior melhor. Arraste sobre a foto de uma ponta à outra dela e digite o número. As outras medidas saem dessa.'
 const CORNERS_HINT =
   'Só para foto tirada de lado. Escolha um cômodo retangular, e não o apartamento inteiro. Leve os quatro pontos até os cantos de dentro dele e digite as medidas escritas na planta.'
 
@@ -48,10 +47,15 @@ export function EditToolbar(props: Props) {
   const { step, reading, tool, reference, selection, canUndo, canRedo, onTool, onReference, onEdit, onUndo, onRedo } = props
   const { project } = reading
   const { tools } = STEPS.find((s) => s.step === step)!
-  const hint = tool !== 'fit' || !reference ? TOOLS.find((t) => t.tool === tool)!.hint : reference.kind === 'line' ? LINE_HINT : CORNERS_HINT
+  const isLine = tool === 'fit' && reference?.kind === 'line'
+  const hint = tool === 'fit' && reference ? CORNERS_HINT : TOOLS.find((t) => t.tool === tool)!.hint
   return (
     <>
-      <p className="hint">{hint}</p>
+      {!isLine && <p className="hint">{hint}</p>}
+      {isLine && !reference.line && <ScaleExample />}
+      {isLine && reference.line && (
+        <p className="hint">As bolinhas têm de encostar nas duas paredes, por dentro. Arraste-as se precisar.</p>
+      )}
       <div className="tools" role="group" aria-label="Ferramentas">
         {tools.length > 1 && tools.map((item) => (
           <button className="btn" key={item} aria-pressed={tool === item} onClick={() => onTool(item)}>
@@ -74,7 +78,7 @@ export function EditToolbar(props: Props) {
             autoFocus={reference.length === null}
             onChange={(length) => onReference({ ...reference, length })}
           />
-          <p className="hint">Pode ser em metros (2,70) ou em centímetros (270).</p>
+          <p className="hint">Só o número escrito nesse trecho, sem somar com outros. Pode ser 3,92 ou 392.</p>
           {reference.length !== null && <PhotoSize reading={reading} />}
         </section>
       )}
@@ -86,14 +90,17 @@ export function EditToolbar(props: Props) {
         </section>
       )}
       {tool === 'fit' && reference && (reference.kind === 'corners' || project.walls.length === 0) && (
-        <button
-          className="link"
-          onClick={() => onReference(reference.kind === 'line'
-            ? { kind: 'corners', width: null, depth: null }
-            : { kind: 'line', line: null, length: null })}
-        >
-          {reference.kind === 'line' ? 'A foto está torta ou de lado?' : 'Voltar a riscar uma medida só'}
-        </button>
+        reference.kind === 'corners' ? (
+          <button className="link" onClick={() => onReference({ kind: 'line', line: null, length: null })}>
+            Voltar a riscar uma medida só
+          </button>
+        ) : (
+          <details className="tilted">
+            <summary>A foto foi tirada de lado?</summary>
+            <p className="hint">Se a planta parece um trapézio na foto, marque os quatro cantos de um cômodo. Se ela está de frente, não precisa.</p>
+            <button className="btn" onClick={() => onReference({ kind: 'corners', width: null, depth: null })}>Marcar quatro cantos</button>
+          </details>
+        )
       )}
       {tool === 'erase' && project.walls.length > 0 && (
         <button className="btn danger" onClick={() => onEdit(clearPlan(project), null)}>Apagar tudo e recomeçar</button>
