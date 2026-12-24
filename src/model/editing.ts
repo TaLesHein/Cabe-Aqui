@@ -49,7 +49,7 @@ const round = (v: number) => Math.round(v / STEP) * STEP
 const span = (w: Limit, axis: Axis): [number, number] => [Math.min(w.a[axis], w.b[axis]), Math.max(w.a[axis], w.b[axis])]
 
 /** Medida que veio do próprio desenho muda junto com ele; a que foi lida na planta, não. */
-const followDrawing = (project: Project): Dimension[] =>
+export const followDrawing = (project: Project): Dimension[] =>
   project.dimensions.flatMap((d) => {
     if (d.source !== 'user') return [d]
     const value = Math.round(measureDimension(project, d) ?? 0)
@@ -83,7 +83,7 @@ const alignments = (limits: Limit[], axis: Axis, ignore: (p: Point) => boolean =
     .map((p) => p[axis])
 
 /** Posição do ponto em relação à parede: quanto anda ao longo dela e a que distância fica do corpo dela. */
-function locate(wall: Limit, point: Point): { along: number; distance: number } {
+export function locate(wall: Limit, point: Point): { along: number; distance: number } {
   const dir = direction(wall.a, wall.b)
   const along = (point[0] - wall.a[0]) * dir[0] + (point[1] - wall.a[1]) * dir[1]
   const foot = add(wall.a, dir, Math.max(0, Math.min(lengthOf(wall), along)))
@@ -135,7 +135,7 @@ function junctions(project: Project, wall: Wall): Range[] {
 }
 
 /** Trechos livres de uma parede, onde cabe porta ou janela. */
-function gaps(project: Project, wall: Wall, except?: string): Range[] {
+export function gaps(project: Project, wall: Wall, except?: string): Range[] {
   const taken = [
     ...junctions(project, wall),
     ...project.openings.filter((o) => o.wall === wall.id && o.id !== except).map((o): Range => [o.offset, o.offset + o.width]),
@@ -151,7 +151,7 @@ function gaps(project: Project, wall: Wall, except?: string): Range[] {
 }
 
 /** Começo do vão no trecho livre mais próximo do centro pedido, ou null se não couber em nenhum. */
-function fit(free: Range[], center: number, width: number): number | null {
+export function fit(free: Range[], center: number, width: number): number | null {
   return free
     .filter(([start, end]) => end - start >= width)
     .map(([start, end]) => Math.max(start, Math.min(end - width, round(center - width / 2))))

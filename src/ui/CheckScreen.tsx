@@ -3,6 +3,7 @@ import { correctDimensions } from '../model/correction'
 import { addAllDimensions, planIssues, planWarnings, type Edit, type Selection } from '../model/editing'
 import { measureDimension } from '../model/geometry'
 import type { Point, Project } from '../model/schema'
+import { finishPlan, straighten } from '../model/straighten'
 import type { PlanImage } from '../reader/image'
 import { applyReference, blankReading, isScaled as hasScale, middleSquare, type Line, type Reference } from '../reader/manual'
 import type { Reading } from '../reader/reading'
@@ -119,14 +120,16 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
     return () => removeEventListener('keydown', onKey)
   }, [])
 
+  // Quina que o ajuste fecha sozinho na hora de gerar não precisa incomodar a pessoa.
+  const straightened = useMemo(() => straighten(reading.project), [reading.project])
   const issues = useMemo(
-    () => (isScaled ? planIssues(reading.project) : [UNSCALED[reference.kind]]),
-    [reading.project, isScaled, reference],
+    () => (isScaled ? planIssues(straightened) : [UNSCALED[reference.kind]]),
+    [straightened, isScaled, reference],
   )
-  const warnings = useMemo(() => planWarnings(reading.project), [reading.project])
+  const warnings = useMemo(() => planWarnings(straightened), [straightened])
 
   const invalid = dimensions.filter((d) => d.name in typed && parseMeters(typed[d.name]) === null).map((d) => d.name)
-  const correction = useMemo(() => {
+  const measures = useMemo(() => {
     const values: Record<string, number> = {}
     for (const [name, text] of Object.entries(typed)) {
       const mm = parseMeters(text)
@@ -136,8 +139,9 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
     for (const d of reading.project.dimensions) {
       if (d.source === 'user' && checked.includes(d.name)) values[d.name] ??= d.value
     }
-    return correctDimensions(reading.project, values)
+    return values
   }, [reading.project, typed, checked])
+  const correction = useMemo(() => correctDimensions(reading.project, measures), [reading.project, measures])
 
   const setTyped = (name: string, text: string) =>
     onChange({
@@ -167,7 +171,7 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
 
   const confirm = () => {
     if (!ready || !correction.ok) return
-    const { project } = correction
+    const project = finishPlan(correction.project, measures)
     onConfirm({
       ...project,
       dimensions: project.dimensions.map((d) => ({ ...d, confirmed: checked.includes(d.name) })),
