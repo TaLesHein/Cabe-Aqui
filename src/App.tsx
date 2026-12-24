@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import apartamento32 from './data/apartamento-32m2.json'
 import apartamento38 from './data/apartamento-38m2.json'
-import { arrange, furnish, type RoomLayouts } from './model/arrange'
+import { furnish, type RoomLayouts } from './model/arrange'
 import { projectSchema, type Project } from './model/schema'
+import { layoutsOf } from './model/settle'
 import { deleteWork, loadWork, saveWork } from './storage/database'
 import { useAutosave } from './storage/useAutosave'
 import { hasWork, type Work } from './storage/work'
 import { useViewer } from './store'
 import { ApartmentView } from './ui/ApartmentView'
-import { blankDraft, CheckScreen, newDraft, type Draft } from './ui/CheckScreen'
+import { blankDraft, CheckScreen, readDraft, type Draft } from './ui/CheckScreen'
 import { UploadScreen } from './ui/UploadScreen'
 import { downloadVisit } from './visit/file'
 
@@ -47,8 +48,9 @@ export function App() {
 
   const view = (project: Project, example: boolean, choices: Record<string, number> = {}) => {
     resetView()
-    const isFurnished = project.furniture.length > 0
-    const open = () => setScreen({ name: 'view', project, example, rooms: isFurnished ? [] : arrange(project), choices })
+    // Os exemplos já vêm arrumados; na planta da pessoa, os móveis lidos ainda precisam se acomodar.
+    const isFurnished = example && project.furniture.length > 0
+    const open = () => setScreen({ name: 'view', project, example, rooms: isFurnished ? [] : layoutsOf(project), choices })
     if (isFurnished) return open()
     // Arrumar trava a tela por um instante. A espera deixa o aviso aparecer antes.
     setScreen({ name: 'arranging' })
@@ -128,7 +130,7 @@ export function App() {
         setScreen({ name: 'check' })
       }}
       onRead={(image, reading) => {
-        setDraft(newDraft(image, reading))
+        setDraft(readDraft(image, reading))
         setScreen({ name: 'check' })
       }}
     />

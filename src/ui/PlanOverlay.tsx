@@ -297,7 +297,7 @@ export function PlanOverlay(props: Props) {
       g.active = true
       return
     }
-    if (g.kind === 'line') return setDrawnLine(straightLine(image, [g.fixed, toFraction(screen).map((v) => clamp(v)) as Point]))
+    if (g.kind === 'line') return setDrawnLine(lineTo(g.fixed, screen))
     const far = Math.hypot(screen[0] - g.start[0], screen[1] - g.start[1]) > DRAG
     if (g.kind === 'pan') {
       if (far) g.tap = false
@@ -315,6 +315,12 @@ export function PlanOverlay(props: Props) {
     setPreview((last) => (next.ok || !last?.ok ? next : last))
   }
 
+  /** Numa foto que a IA leu, as paredes podem estar tortas na imagem, e o risco segue o dedo. */
+  const lineTo = (fixed: Point, screen: Point): Line => {
+    const line: Line = [fixed, toFraction(screen).map((v) => clamp(v)) as Point]
+    return reference?.kind === 'line' && reference.fitted ? line : straightLine(image, line)
+  }
+
   const finish = (e: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
     pointers.current.delete(e.pointerId)
     if (pinch.current) {
@@ -329,7 +335,7 @@ export function PlanOverlay(props: Props) {
     const screen: Point = [e.clientX, e.clientY]
 
     if (g.kind === 'line') {
-      const line = straightLine(image, [g.fixed, toFraction(screen).map((v) => clamp(v)) as Point])
+      const line = lineTo(g.fixed, screen)
       const box = svg.current!.getBoundingClientRect()
       if ((lineLength(image, line) / width) * box.width >= MIN_LINE) onLine(line, g.isNew)
       else setCallout({ at: calloutAt(screen), message: 'Arraste de uma ponta à outra da medida' })

@@ -54,7 +54,7 @@ const furniture = z.object({
   id,
   type: z.enum([
     'wardrobe', 'bed', 'nightstand', 'desk', 'chair', 'sofa', 'tv', 'tv-panel', 'dining-table', 'rug',
-    'sink-cabinet', 'wall-cabinet', 'stove', 'hood', 'fridge', 'washer', 'laundry-sink',
+    'sink-cabinet', 'counter', 'wall-cabinet', 'stove', 'hood', 'fridge', 'washer', 'laundry-sink',
     'toilet', 'vanity', 'mirror', 'shower',
   ]),
   name: z.string().min(1),

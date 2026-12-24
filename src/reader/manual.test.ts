@@ -75,3 +75,20 @@ it('num cômodo visto de frente, as medidas têm de combinar com a foto', () => 
   expect(cornersProblem(image, reading(4000, 3300))).toBeNull()
   expect(cornersProblem(image, reading(4000, 4000))).toBe('stretched')
 })
+
+it('numa foto torta lida pela IA, o risco só muda o tamanho e mantém a perspectiva', () => {
+  // A planta certa vista de lado: os cantos dela formam um trapézio na foto.
+  const read = { ...right, anchors: corners(10000, 11000, [[0.1, 0.12], [0.88, 0.05], [0.95, 0.9], [0.04, 0.84]]) }
+  const toPhoto = projection(read.anchors.map((a) => a.plan), read.anchors.map((a) => a.image))!
+  // Risco de 4 m na planta provisória, em que a pessoa leu 3 m, com a mão um pouco torta.
+  const line: [Point, Point] = [toPhoto([3000, 4000]), toPhoto([7000, 4250])]
+  const next = applyReference(read, { kind: 'line', line, length: 3000, fitted: true }, image)
+  const after = projection(next.anchors.map((a) => a.plan), next.anchors.map((a) => a.image))!
+  next.project.walls.forEach((w, i) => {
+    const before = read.project.walls[i]
+    expect(w.a[0] / before.a[0]).toBeCloseTo(0.75, 2)
+    const [p, q] = [toPhoto(before.b), after(w.b)]
+    expect(Math.hypot(p[0] - q[0], p[1] - q[1])).toBeLessThan(0.001)
+  })
+  expect(crooked(next.project)).toBeCloseTo(crooked(read.project), 1)
+})
