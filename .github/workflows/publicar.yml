@@ -1,0 +1,50 @@
+name: Testar e publicar
+
+on:
+  push:
+    branches: [main]
+  # Botão "Run workflow", para publicar de novo sem mudar nada.
+  workflow_dispatch:
+
+# Um push novo espera a publicação em andamento terminar, em vez de cortá-la no meio.
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Quem baixa dependências e roda código só pode ler o repositório.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # Também confere os tipos.
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  publicar:
+    needs: testar
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publicacao.outputs.page_url }}
+    steps:
+      - id: publicacao
+        uses: actions/deploy-pages@v5

@@ -117,16 +117,19 @@ export function UploadScreen({ examples, saved, damaged, onResume, onDelete, onR
             <button className="btn" onClick={() => input.current?.click()}>Trocar imagem</button>
             <button className="btn primary" onClick={() => onDraw(image)}>Desenhar sobre a foto</button>
           </div>
-          <fieldset className="samples">
-            <legend>Leitura simulada, só para as duas plantas de teste</legend>
-            {SAMPLES.map((s) => (
-              <label key={s.id}>
-                <input type="radio" name="sample" checked={sample === s.id} onChange={() => setSample(s.id)} />
-                {s.name}
-              </label>
-            ))}
-            <button className="btn" onClick={read}>Ler a planta</button>
-          </fieldset>
+          {/* Não lê a foto de verdade: no site publicado, enganaria quem visita. */}
+          {import.meta.env.DEV && (
+            <fieldset className="samples">
+              <legend>Leitura simulada, só para as duas plantas de teste</legend>
+              {SAMPLES.map((s) => (
+                <label key={s.id}>
+                  <input type="radio" name="sample" checked={sample === s.id} onChange={() => setSample(s.id)} />
+                  {s.name}
+                </label>
+              ))}
+              <button className="btn" onClick={read}>Ler a planta</button>
+            </fieldset>
+          )}
         </>
       )}
 
