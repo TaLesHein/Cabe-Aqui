@@ -1,4 +1,4 @@
-import { add, clearDistance, contains, freeArea, wallFootprint, type Bounds } from './geometry'
+import { add, clearDistance, contains, direction, freeArea, wallFootprint, type Bounds } from './geometry'
 import { isDoor, isDoorOpen, openingFootprint, wallPieces, type DoorStates } from './openings'
 import type { Point, Project, Room } from './schema'
 
@@ -69,6 +69,30 @@ export function roomAt(areas: RoomArea[], point: Point): Room | null {
     .filter(({ area }) => area.some((b) => contains(b, point)))
     .map(({ room }) => room)
     .reduce<Room | null>((best, r) => (best && distance(best) <= distance(r) ? best : r), null)
+}
+
+/** Porta de entrada: o meio do vão e a direção que aponta para dentro do apartamento. */
+export function entranceOf(project: Project): { center: Point; inward: Point } | null {
+  const door = project.openings.find((o) => o.type === 'door' && o.entrance)
+  const wall = project.walls.find((w) => w.id === door?.wall)
+  if (!door || !wall) return null
+  const dir = direction(wall.a, wall.b)
+  const center = add(wall.a, dir, door.offset + door.width / 2)
+  const left: Point = [dir[1], -dir[0]]
+  // Dentro é o lado que tem um cômodo logo depois da parede.
+  const isInside = roomAt(roomAreas(project), add(center, left, wall.thickness / 2 + BODY_RADIUS)) !== null
+  return { center, inward: isInside ? left : [-left[0], -left[1]] }
+}
+
+const DISTANCE_FROM_DOOR = 500
+
+/** Início do caminhar: logo depois da porta de entrada, olhando para a sala. */
+export function entranceViewpoint(project: Project): { position: Point; look: Point } {
+  const living = project.rooms.find((r) => r.type === 'living') ?? project.rooms[0]
+  const entrance = entranceOf(project)
+  if (!entrance) return viewpoint(project, living)
+  const position = add(entrance.center, entrance.inward, DISTANCE_FROM_DOOR)
+  return { position, look: direction(position, living.point) }
 }
 
 const DISTANCE_FROM_WALL = 350

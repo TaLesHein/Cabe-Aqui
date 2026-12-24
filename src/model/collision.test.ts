@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import apartamento32 from '../data/apartamento-32m2.json'
 import apartamento38 from '../data/apartamento-38m2.json'
-import { BODY_RADIUS, clearance, obstacles, roomAreas, roomAt, step, viewpoint } from './collision'
+import { BODY_RADIUS, clearance, entranceOf, entranceViewpoint, obstacles, roomAreas, roomAt, step, viewpoint } from './collision'
 import { wallPieces, type DoorStates } from './openings'
 import { projectSchema, type Point, type Project } from './schema'
 
 const CELL = 50
 
 /** Anda de verdade, em passos de 5 cm, e devolve os cômodos alcançados sem sair do apartamento. */
-function reachableRooms(project: Project, from: string, doors: DoorStates) {
+function reachableRooms(project: Project, start: Point, doors: DoorStates) {
   const walls = obstacles(project, doors)
   const areas = roomAreas(project)
-  const start = viewpoint(project, project.rooms.find((r) => r.id === from)!).position
   const seen = new Set<string>()
   const rooms = new Set<string>()
   const pending: Point[] = [start]
@@ -34,16 +33,27 @@ describe.each([
   ['38,95 m²', apartamento38],
 ])('caminhar no apartamento %s', (_, data) => {
   const project = projectSchema.parse(data)
+  const { position: entry } = entranceViewpoint(project)
   const all = project.rooms.map((r) => r.id).sort()
 
-  it('chega a todos os cômodos com as portas abertas', () => {
-    expect(reachableRooms(project, 'sala', {})).toEqual(all)
+  it('começa logo depois da porta de entrada, com espaço para o corpo', () => {
+    const { center, inward } = entranceOf(project)!
+    // Nas duas plantas a entrada fica na parede de cima, então entrar é ir para baixo.
+    expect(inward[0]).toBeCloseTo(0)
+    expect(inward[1]).toBeCloseTo(1)
+    expect(Math.hypot(entry[0] - center[0], entry[1] - center[1])).toBeLessThan(1000)
+    expect(roomAt(roomAreas(project), entry)?.id).toBe('cozinha')
+    expect(clearance(entry, obstacles(project, {}))).toBeGreaterThanOrEqual(BODY_RADIUS)
+  })
+
+  it('chega da entrada a todos os cômodos com as portas abertas', () => {
+    expect(reachableRooms(project, entry, {})).toEqual(all)
   })
 
   it.each(project.openings.filter((o) => o.type !== 'window' && o.id !== 'entrada').map((o) => o.id))(
     '%s fechada isola um cômodo',
     (id) => {
-      expect(reachableRooms(project, 'sala', { [id]: false })).toHaveLength(all.length - 1)
+      expect(reachableRooms(project, entry, { [id]: false })).toHaveLength(all.length - 1)
     },
   )
 

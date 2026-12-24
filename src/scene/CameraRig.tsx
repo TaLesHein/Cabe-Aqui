@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { obstacles, roomAreas, roomAt, step, viewpoint } from '../model/collision'
+import { entranceViewpoint, obstacles, roomAreas, roomAt, step, viewpoint } from '../model/collision'
 import { projectBounds } from '../model/geometry'
 import type { Point, Project } from '../model/schema'
 import { useViewer } from '../store'
@@ -114,11 +114,8 @@ export function CameraRig({ project }: { project: Project }) {
       return
     }
 
-    const room =
-      project.rooms.find((r) => r.id === startRoom) ??
-      project.rooms.find((r) => r.type === 'living') ??
-      project.rooms[0]
-    const { position, look } = viewpoint(project, room)
+    const room = project.rooms.find((r) => r.id === startRoom)
+    const { position, look } = room ? viewpoint(project, room) : entranceViewpoint(project)
     Object.assign(w, { position, yaw: Math.atan2(-look[0], -look[1]), pitch: -0.1, vx: 0, vz: 0, bob: 0 })
     transition.current = {
       time: 0,

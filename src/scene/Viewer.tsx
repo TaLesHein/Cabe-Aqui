@@ -7,6 +7,7 @@ import { useViewer } from '../store'
 import { Apartment } from './Apartment'
 import { CameraRig } from './CameraRig'
 import { DimensionLabels } from './DimensionLabels'
+import { EntranceMarker } from './EntranceMarker'
 import { Lights } from './Lights'
 import { Openings } from './Openings'
 import { Performance } from './Performance'
@@ -26,6 +27,7 @@ export function Viewer({ project }: { project: Project }) {
       >
         <Lights bounds={bounds} />
         <Apartment project={project} />
+        <EntranceMarker project={project} />
         <Openings key={project.name} project={project} />
         {showDimensions && <DimensionLabels project={project} />}
         <CameraRig project={project} />

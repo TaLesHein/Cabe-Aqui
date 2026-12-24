@@ -24,8 +24,18 @@ export function DimensionLabels({ project }: { project: Project }) {
   })
 }
 
-function Label({ text, width, position }: { text: string; width: number; position: [number, number] }) {
-  const texture = useMemo(() => labelTexture(text), [text])
+type LabelProps = {
+  text: string
+  width: number
+  position: [number, number]
+  color?: string
+  background?: string
+}
+
+export function Label({
+  text, width, position, color = '#2a1d12', background = 'rgba(255,246,230,.92)',
+}: LabelProps) {
+  const texture = useMemo(() => labelTexture(text, color, background), [text, color, background])
   useEffect(() => () => texture.dispose(), [texture])
   return (
     <mesh position={[position[0], 0, position[1]]} rotation-x={-Math.PI / 2} renderOrder={5}>
@@ -35,19 +45,19 @@ function Label({ text, width, position }: { text: string; width: number; positio
   )
 }
 
-function labelTexture(text: string) {
+function labelTexture(text: string, color: string, background: string) {
   const canvas = document.createElement('canvas')
   canvas.width = 256
   canvas.height = 72
   const g = canvas.getContext('2d')!
   g.beginPath()
   g.roundRect(4, 4, 248, 64, 18)
-  g.fillStyle = 'rgba(255,246,230,.92)'
+  g.fillStyle = background
   g.fill()
   g.strokeStyle = 'rgba(120,80,40,.5)'
   g.lineWidth = 2
   g.stroke()
-  g.fillStyle = '#2a1d12'
+  g.fillStyle = color
   g.font = 'bold 34px system-ui,sans-serif'
   g.textAlign = 'center'
   g.textBaseline = 'middle'

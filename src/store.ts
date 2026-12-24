@@ -5,7 +5,7 @@ export type Settings = { night: boolean; ceiling: boolean; dimensions: boolean; 
 
 type ViewerState = Settings & {
   mode: 'orbit' | 'walk'
-  /** Cômodo em que o caminhar começa; null usa a sala. */
+  /** Cômodo em que o caminhar começa; null começa na porta de entrada. */
   startRoom: string | null
   /** Muda a cada pedido de câmera; pedir a mesma vista duas vezes também conta. */
   cameraRequest: number
