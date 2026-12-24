@@ -11,14 +11,16 @@ function edgeColor({ width, height, data }: Pixels): number[] {
 }
 
 export type Model = (image: Pixels) => Promise<Mask>
+/** `close` devolve a memória da IA; depois dele, ela não lê mais. */
+export type OpenModel = Model & { close: () => Promise<void> }
 
 /** Abre uma das IAs treinadas em `ia/`; `side` é o lado da imagem que ela espera. Ela roda no próprio aparelho: a foto não vai para lugar nenhum. */
-export async function openModel(weights: Uint8Array, wasm: ArrayBuffer, side = SIDE): Promise<Model> {
+export async function openModel(weights: Uint8Array, wasm: ArrayBuffer, side = SIDE): Promise<OpenModel> {
   ort.env.wasm.wasmBinary = wasm
   // Mais de um núcleo exige cabeçalhos que o GitHub Pages não envia.
   ort.env.wasm.numThreads = 1
   const session = await ort.InferenceSession.create(weights, { executionProviders: ['wasm'] })
-  return async (image) => {
+  const read: Model = async (image) => {
     const { width, height } = image
     const [left, top] = [(side - width) >> 1, (side - height) >> 1]
     const [r, g, b] = edgeColor(image)
@@ -36,4 +38,5 @@ export async function openModel(weights: Uint8Array, wasm: ArrayBuffer, side = S
     }
     return { width, height, data }
   }
+  return Object.assign(read, { close: () => session.release() })
 }
