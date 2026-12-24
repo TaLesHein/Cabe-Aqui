@@ -15,9 +15,9 @@ Envie a imagem da planta do seu apartamento, deixe a IA achar as paredes e os m�
 
 A imagem da planta não sai do aparelho: não há servidor, e o projeto fica guardado no próprio navegador.
 
-| Desenho sobre a planta | Caminhada | Celular |
+| Conferência da leitura | Caminhada | Celular |
 | --- | --- | --- |
-| ![Paredes, portas e janelas riscadas sobre a planta](docs/desenho.jpg) | ![Sala vista por dentro](docs/caminhar.jpg) | <img src="docs/celular.jpg" alt="O apartamento em 3D no celular" width="180"> |
+| ![Paredes, portas e janelas que a IA achou, por cima da planta](docs/desenho.jpg) | ![Sala vista por dentro](docs/caminhar.jpg) | <img src="docs/celular.jpg" alt="O apartamento em 3D no celular" width="180"> |
 
 ## Decisões do projeto
 
