@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "Dormitório 01 · apto 32,62 m²",
+  "ceilingHeight": 2600,
+  "walls": [
+    { "id": "norte", "a": [-75, -60], "b": [2475, -60], "thickness": 120 },
+    { "id": "leste", "a": [2475, -60], "b": [2475, 3025], "thickness": 150 },
+    { "id": "sul", "a": [2475, 3025], "b": [-75, 3025], "thickness": 150 },
+    { "id": "oeste", "a": [-75, 3025], "b": [-75, -60], "thickness": 150 }
+  ],
+  "openings": [],
+  "rooms": [{ "id": "dorm01", "type": "bedroom", "name": "Dormitório 01", "point": [1200, 1475] }],
+  "dimensions": [
+    { "between": ["oeste", "leste"], "value": 2400, "source": "user", "confirmed": true },
+    { "between": ["norte", "sul"], "value": 2950, "source": "user", "confirmed": true }
+  ]
+}
