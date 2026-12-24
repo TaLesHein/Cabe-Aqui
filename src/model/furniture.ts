@@ -107,13 +107,87 @@ const isTable = (item: Furniture) => item.type === 'desk' || item.type === 'dini
 const canTuck = (p: Furniture, q: Furniture) =>
   (p.type === 'chair' && isTable(q)) || (q.type === 'chair' && isTable(p))
 
-/** Tudo que não cabe ou atrapalha, em frases para mostrar à pessoa. Lista vazia: está tudo certo. */
-export function furnitureProblems(project: Project): string[] {
-  const problems: string[] = []
+/**
+ * Espaço livre, em mm, que cada peça precisa na frente para ser usada com conforto.
+ * Os valores são os sugeridos no anexo informativo da NBR 15575-1 (Tabela 2, mobiliário e circulação).
+ */
+const FRONT_SPACE: Partial<Record<Furniture['type'], number>> = {
+  'sink-cabinet': 850,
+  stove: 850,
+  fridge: 850,
+  toilet: 400,
+  vanity: 400,
+  washer: 500,
+  'laundry-sink': 500,
+  wardrobe: 500,
+  sofa: 500,
+  bed: 500,
+}
+/** A cama de solteiro se usa pelo lado, então o pé pode encostar na parede. */
+const DOUBLE_BED = 1200
+const frontSpace = (item: Furniture) =>
+  item.type === 'bed' && item.width < DOUBLE_BED ? 0 : (FRONT_SPACE[item.type] ?? 0)
+
+/** O que está mais baixo que isto se pisa em cima; o que está mais alto que a pessoa não atrapalha. */
+const STEP_OVER = 50
+const PERSON = 1800
+
+/** `blocks`: não cabe ou impede o uso. `tight`: cabe, mas com menos espaço que o recomendado. */
+export type Problem = { level: 'blocks' | 'tight'; message: string }
+
+type Solid = { name: string; footprint: Point[]; bottom: number; top: number }
+
+/** O obstáculo mais próximo dentro do espaço de que o móvel precisa na frente. */
+function nearestInFront(item: Furniture, wall: Wall, solids: Solid[]): { name: string; distance: number } | null {
+  const front = frontOf(item, wall)
+  const along = (p: Point) => p[0] * front[0] + p[1] * front[1]
+  const footprint = furnitureFootprint(item, wall)
+  const face = Math.max(...footprint.map(along))
+  // A faixa de uso começa na frente do móvel e avança o espaço recomendado.
+  const zone = footprint.map((p) => {
+    const toFace = face - along(p)
+    return add(p, front, toFace > 1 ? toFace : frontSpace(item))
+  })
+
+  return solids
+    .filter((s) => s.bottom < PERSON && s.top > STEP_OVER && overlapDepth(s.footprint, zone) > TOUCHING)
+    .map((s) => ({ name: s.name, distance: Math.max(0, Math.min(...s.footprint.map(along)) - face) }))
+    .reduce<{ name: string; distance: number } | null>((a, b) => (a && a.distance <= b.distance ? a : b), null)
+}
+
+/** Nome do vão para mostrar à pessoa, pelo cômodo a que ele serve: "a porta (Dormitório 01)". */
+function openingName(project: Project, opening: Opening, wall: Wall): string {
+  if (opening.type === 'door' && opening.entrance) return 'a porta de entrada'
+  const dir = direction(wall.a, wall.b)
+  const middle = add(wall.a, dir, opening.offset + opening.width / 2)
+  const sides = [leftOf(dir), flip(leftOf(dir))].map((out) => add(middle, out, wall.thickness / 2 + DOORWAY_SPACE))
+  const distance = (r: Project['rooms'][number], p: Point) => Math.hypot(r.point[0] - p[0], r.point[1] - p[1])
+  const rooms = sides.flatMap((side) =>
+    project.rooms
+      .filter((r) => freeArea(project, r.point)?.some((b) => contains(b, side)))
+      .sort((a, b) => distance(a, side) - distance(b, side))
+      .slice(0, 1),
+  )
+  // Uma porta entre a sala e o quarto é "a do quarto".
+  const room = rooms.find((r) => r.type !== 'living' && r.type !== 'kitchen') ?? rooms[0]
+  return `a ${isDoor(opening) ? 'porta' : 'janela'} (${room?.name ?? opening.id})`
+}
+
+const inCentimeters = (mm: number) => `${Math.round(mm / 10)} cm`
+
+/** Tudo que não cabe ou fica apertado, para mostrar à pessoa. Lista vazia: está tudo certo. */
+export function furnitureProblems(project: Project): Problem[] {
+  const blocks: string[] = []
+  const tight: string[] = []
   const areas = project.rooms.flatMap((r) => freeArea(project, r.point) ?? [])
   const pieces = project.walls.flatMap((w) => wallPieces(w, project))
+  const openings = project.openings.map((opening) => {
+    const wall = wallOf(project, opening.wall)
+    return { opening, wall, label: openingName(project, opening, wall) }
+  })
   const items = project.furniture.map((item) => ({
     item,
+    name: item.name,
     footprint: furnitureFootprint(item, wallOf(project, item.wall)),
     bottom: item.elevation,
     top: item.elevation + item.height,
@@ -121,32 +195,49 @@ export function furnitureProblems(project: Project): string[] {
   const collide = (a: Point[], b: Point[]) => overlapDepth(a, b) > TOUCHING
 
   items.forEach(({ item, footprint, bottom, top }, i) => {
-    if (!areas.some((b) => contains(b, centerOf(footprint)))) problems.push(`${item.name} está fora dos cômodos`)
-    if (top > project.ceilingHeight) problems.push(`${item.name} passa do teto`)
+    if (!areas.some((b) => contains(b, centerOf(footprint)))) blocks.push(`${item.name} está fora dos cômodos`)
+    if (top > project.ceilingHeight) blocks.push(`${item.name} passa do teto`)
     if (pieces.some((p) => p.bottom < top && p.top > bottom && collide(p.footprint, footprint))) {
-      problems.push(`${item.name} invade uma parede`)
+      blocks.push(`${item.name} invade uma parede`)
     }
     if (isRug(item)) return
 
-    for (const opening of project.openings) {
-      const wall = wallOf(project, opening.wall)
+    for (const { opening, wall, label } of openings) {
       if (isDoor(opening)) {
         if (bottom >= opening.height) continue
         const inSwing = opening.type === 'door' && collide(swingArea(opening, wall), footprint)
-        if (inSwing) problems.push(`${item.name} impede a porta ${opening.id} de abrir`)
+        if (inSwing) blocks.push(`${item.name} impede ${label} de abrir`)
         else if (collide(openingZone(opening, wall, DOORWAY_SPACE), footprint)) {
-          problems.push(`${item.name} atrapalha a passagem em ${opening.id}`)
+          blocks.push(`${item.name} atrapalha a passagem: ${label}`)
         }
       } else if (top > opening.sill && collide(openingZone(opening, wall, WINDOW_SPACE), footprint)) {
-        problems.push(`${item.name} cobre a ${opening.id}`)
+        blocks.push(`${item.name} cobre ${label}`)
       }
     }
     for (const other of items.slice(i + 1)) {
       if (isRug(other.item) || canTuck(item, other.item)) continue
       if (other.bottom < top && other.top > bottom && collide(other.footprint, footprint)) {
-        problems.push(`${item.name} e ${other.item.name} ocupam o mesmo lugar`)
+        blocks.push(`${item.name} e ${other.item.name} ocupam o mesmo lugar`)
       }
     }
+
+    const needed = frontSpace(item)
+    if (needed === 0) return
+    const solids: Solid[] = [
+      ...pieces.map((p) => ({ ...p, name: 'parede' })),
+      // Cadeira se afasta na hora de usar.
+      ...items.filter((o) => o.item !== item && o.item.type !== 'chair'),
+    ]
+    const nearest = nearestInFront(item, wallOf(project, item.wall), solids)
+    if (nearest && nearest.distance < needed - TOUCHING) {
+      tight.push(
+        `${item.name}: ${inCentimeters(nearest.distance)} livres na frente, até: ${nearest.name}. ` +
+          `O recomendado é ${inCentimeters(needed)}`,
+      )
+    }
   })
-  return problems
+  return [
+    ...blocks.map((message) => ({ level: 'blocks' as const, message })),
+    ...tight.map((message) => ({ level: 'tight' as const, message })),
+  ]
 }

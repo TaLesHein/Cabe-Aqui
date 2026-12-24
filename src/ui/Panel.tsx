@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { furnitureProblems } from '../model/furniture'
 import { measureDimension } from '../model/geometry'
 import type { Project } from '../model/schema'
 import { useViewer, type Settings } from '../store'
@@ -17,6 +18,7 @@ type Props = { projects: Project[]; project: Project; onSelect: (project: Projec
 export function Panel({ projects, project, onSelect }: Props) {
   const [open, setOpen] = useState(innerWidth >= 700)
   const viewer = useViewer()
+  const problems = useMemo(() => furnitureProblems(project), [project])
 
   const moveCamera = (go: () => void) => {
     go()
@@ -71,6 +73,16 @@ export function Panel({ projects, project, onSelect }: Props) {
               onChange={(e) => viewer.set({ [key]: e.target.checked })}
             />
           </label>
+        ))}
+
+        <h2>O que não cabe</h2>
+        {!problems.some((p) => p.level === 'blocks') && (
+          <p className="notice ok">Todos os móveis cabem e nenhum impede porta ou janela.</p>
+        )}
+        {problems.map((p) => (
+          <p className={`notice ${p.level}`} key={p.message}>
+            <strong>{p.level === 'blocks' ? 'Não cabe' : 'Apertado'}</strong> {p.message}
+          </p>
         ))}
 
         <h2>Medidas livres</h2>

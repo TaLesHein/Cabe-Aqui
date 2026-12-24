@@ -67,6 +67,20 @@
     { "id": "cadeira-1", "type": "chair", "name": "Cadeira 1", "wall": "dorm02-sala", "side": "left", "offset": -300, "width": 420, "depth": 450, "height": 850, "distance": 220, "facing": "end" },
     { "id": "cadeira-2", "type": "chair", "name": "Cadeira 2", "wall": "dorm02-sala", "side": "left", "offset": -300, "width": 420, "depth": 450, "height": 850, "distance": 660, "facing": "end" },
     { "id": "cadeira-3", "type": "chair", "name": "Cadeira 3", "wall": "dorm02-sala", "side": "left", "offset": 450, "width": 420, "depth": 450, "height": 850, "distance": 220, "facing": "start" },
-    { "id": "cadeira-4", "type": "chair", "name": "Cadeira 4", "wall": "dorm02-sala", "side": "left", "offset": 450, "width": 420, "depth": 450, "height": 850, "distance": 660, "facing": "start" }
+    { "id": "cadeira-4", "type": "chair", "name": "Cadeira 4", "wall": "dorm02-sala", "side": "left", "offset": 450, "width": 420, "depth": 450, "height": 850, "distance": 660, "facing": "start" },
+    { "id": "fogao", "type": "stove", "name": "Fogão 4 bocas", "wall": "norte", "side": "right", "offset": 825, "width": 510, "depth": 600, "height": 900 },
+    { "id": "bancada", "type": "sink-cabinet", "name": "Bancada com pia", "wall": "norte", "side": "right", "offset": 1345, "width": 1200, "depth": 600, "height": 900 },
+    { "id": "geladeira", "type": "fridge", "name": "Geladeira", "wall": "norte", "side": "right", "offset": 2575, "width": 620, "depth": 650, "height": 1740, "distance": 30 },
+    { "id": "depurador", "type": "hood", "name": "Depurador", "wall": "norte", "side": "right", "offset": 825, "width": 510, "depth": 480, "height": 120, "elevation": 1600 },
+    { "id": "aereo-fogao", "type": "wall-cabinet", "name": "Armário sobre o fogão", "wall": "norte", "side": "right", "offset": 825, "width": 520, "depth": 350, "height": 480, "elevation": 1720 },
+    { "id": "aereo-pia", "type": "wall-cabinet", "name": "Armário sobre a pia", "wall": "norte", "side": "right", "offset": 1345, "width": 1200, "depth": 350, "height": 700, "elevation": 1500 },
+    { "id": "aereo-geladeira", "type": "wall-cabinet", "name": "Armário sobre a geladeira", "wall": "norte", "side": "right", "offset": 2545, "width": 680, "depth": 350, "height": 350, "elevation": 1850 },
+    { "id": "lavadora", "type": "washer", "name": "Lavadora", "wall": "norte", "side": "right", "offset": 95, "width": 650, "depth": 680, "height": 1050 },
+    { "id": "aereo-as", "type": "wall-cabinet", "name": "Armário da A.S.", "wall": "norte", "side": "right", "offset": 75, "width": 690, "depth": 350, "height": 600, "elevation": 1600 },
+    { "id": "tanque", "type": "laundry-sink", "name": "Tanque", "wall": "as-shaft", "side": "left", "offset": 95, "width": 500, "depth": 500, "height": 850 },
+    { "id": "vaso", "type": "toilet", "name": "Vaso sanitário", "wall": "norte", "side": "right", "offset": 4675, "width": 370, "depth": 650, "height": 780 },
+    { "id": "box", "type": "shower", "name": "Box", "wall": "norte", "side": "right", "offset": 5215, "width": 830, "depth": 800, "height": 1900, "glassSide": "left" },
+    { "id": "gabinete-banho", "type": "vanity", "name": "Gabinete do banheiro", "wall": "banho-shaft", "side": "right", "offset": 1110, "width": 500, "depth": 380, "height": 850 },
+    { "id": "espelho", "type": "mirror", "name": "Espelho", "wall": "banho-shaft", "side": "right", "offset": 1110, "width": 500, "depth": 20, "height": 800, "elevation": 1050 }
   ]
 }

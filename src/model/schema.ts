@@ -54,6 +54,8 @@ const furniture = z.object({
   id,
   type: z.enum([
     'wardrobe', 'bed', 'nightstand', 'desk', 'chair', 'sofa', 'tv', 'tv-panel', 'dining-table', 'rug',
+    'sink-cabinet', 'wall-cabinet', 'stove', 'hood', 'fridge', 'washer', 'laundry-sink',
+    'toilet', 'vanity', 'mirror', 'shower',
   ]),
   name: z.string().min(1),
   wall: id,
@@ -69,6 +71,8 @@ const furniture = z.object({
   width: positiveMm,
   depth: positiveMm,
   height: positiveMm,
+  /** Só no box de canto: o lado que também é de vidro, para quem o olha de frente. */
+  glassSide: z.enum(['left', 'right']).optional(),
 })
 
 /** O cômodo guarda só um ponto interno; o contorno é calculado pelas paredes. */

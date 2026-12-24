@@ -21,6 +21,7 @@ const SMOOTHING = 9
 const TURN_SPEED = 1.9
 const LOOK_SPEED = 0.0042
 const MAX_PITCH = 1.25
+const START_PITCH = -0.1
 const BOB_HEIGHT = 0.012
 const BOB_RATE = 5.5
 const DEAD_ZONE = 0.05
@@ -29,6 +30,9 @@ const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
+/** Em cômodo pequeno as peças ficam quase aos pés da pessoa: olhando reto, só se veria a parede. */
+const pitchFor = (metersToCenter: number) =>
+  THREE.MathUtils.clamp(START_PITCH - (1.4 - metersToCenter) * 0.55, -0.6, START_PITCH)
 const lookRotation = (yaw: number, pitch: number) =>
   new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'))
 
@@ -119,8 +123,10 @@ export function CameraRig({ project }: { project: Project }) {
     }
 
     const room = project.rooms.find((r) => r.id === startRoom)
-    const { position, look } = room ? viewpoint(project, room, walls) : entranceViewpoint(project)
-    Object.assign(w, { position, yaw: Math.atan2(-look[0], -look[1]), pitch: -0.1, vx: 0, vz: 0, bob: 0 })
+    const start = room ? viewpoint(project, room, walls) : { ...entranceViewpoint(project), distance: Infinity }
+    const { position, look } = start
+    const pitch = pitchFor(toMeters(start.distance))
+    Object.assign(w, { position, yaw: Math.atan2(-look[0], -look[1]), pitch, vx: 0, vz: 0, bob: 0 })
     transition.current = {
       time: 0,
       from,

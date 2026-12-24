@@ -20,11 +20,22 @@ const MATERIALS: Record<Finish, THREE.MeshStandardMaterial> = {
   pillow: new THREE.MeshStandardMaterial({ color: '#e4dcd0', roughness: 0.95 }),
   rug: new THREE.MeshStandardMaterial({ color: '#cbbfae', roughness: 1 }),
   seat: new THREE.MeshStandardMaterial({ color: '#7d6a58', roughness: 0.9 }),
+  stone: new THREE.MeshStandardMaterial({ color: '#3a3a3d', roughness: 0.35 }),
+  steel: new THREE.MeshStandardMaterial({ color: '#c4c7ca', roughness: 0.35, metalness: 0.15 }),
+  ceramic: new THREE.MeshStandardMaterial({ color: '#fbfaf7', roughness: 0.2 }),
+  // Sem escrever profundidade, um vidro não esconde o outro atrás dele.
+  glass: new THREE.MeshStandardMaterial({
+    color: '#bfe0e4', roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false,
+  }),
+  // Reflexo de verdade redesenharia a cena toda por espelho, o que pesa no celular.
+  mirror: new THREE.MeshStandardMaterial({ color: '#cfdde2', roughness: 0.05 }),
 }
+
+const NO_SHADOW: Finish[] = ['rug', 'glass']
 
 /**
  * Todos os móveis do apartamento. As peças de mesmo acabamento viram uma malha só:
- * são mais de 150 peças, mas a placa de vídeo recebe uma por acabamento.
+ * são mais de 300 peças, mas a placa de vídeo recebe uma por acabamento.
  */
 export function FurnitureMeshes({ project }: { project: Project }) {
   const meshes = useMemo(() => {
@@ -47,7 +58,7 @@ export function FurnitureMeshes({ project }: { project: Project }) {
     // Para o clique, como as paredes: não se abre uma porta através de um armário.
     <group onClick={(e: ThreeEvent<MouseEvent>) => e.stopPropagation()}>
       {meshes.map(({ finish, geometry }) => (
-        <mesh key={finish} geometry={geometry} material={MATERIALS[finish]} castShadow={finish !== 'rug'} receiveShadow />
+        <mesh key={finish} geometry={geometry} material={MATERIALS[finish]} castShadow={!NO_SHADOW.includes(finish)} receiveShadow />
       ))}
     </group>
   )

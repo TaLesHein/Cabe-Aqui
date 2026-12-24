@@ -105,13 +105,19 @@ export function entranceViewpoint(project: Project): { position: Point; look: Po
 }
 
 const GRID = 100
+/** Passo da busca pelo ponto de vista: fino, para achar lugar em banheiro estreito. */
+const SEARCH = 50
 const COMFORT = 80
 
 /**
  * Onde a pessoa aparece ao escolher um cômodo: no canto livre mais afastado do meio dele,
- * olhando para o meio. `polygons` são os obstáculos, então ela nunca nasce dentro de um móvel.
+ * olhando para o meio, que está a `distance` dali. `polygons` são os obstáculos, então ela nunca nasce dentro de um móvel.
  */
-export function viewpoint(project: Project, room: Room, polygons: Point[][]): { position: Point; look: Point } {
+export function viewpoint(
+  project: Project,
+  room: Room,
+  polygons: Point[][],
+): { position: Point; look: Point; distance: number } {
   const areas = roomAreas(project)
   const [x0, y0, x1, y1] = boundsOfRoom(areas, room)
   const center: Point = [(x0 + x1) / 2, (y0 + y1) / 2]
@@ -123,16 +129,16 @@ export function viewpoint(project: Project, room: Room, polygons: Point[][]): { 
 
   let position = room.point
   let farthest = -1
-  for (let x = x0 + GRID / 2; x < x1; x += GRID) {
-    for (let y = y0 + GRID / 2; y < y1; y += GRID) {
+  for (let x = x0 + SEARCH / 2; x < x1; x += SEARCH) {
+    for (let y = y0 + SEARCH / 2; y < y1; y += SEARCH) {
       const distance = Math.hypot(x - center[0], y - center[1])
-      if (distance <= farthest || roomAt(areas, [x, y])?.id !== room.id) continue
-      if (clearance([x, y], solid) < BODY_RADIUS + COMFORT) continue
+      if (distance <= farthest || clearance([x, y], solid) < BODY_RADIUS + COMFORT) continue
+      if (roomAt(areas, [x, y])?.id !== room.id) continue
       position = [x, y]
       farthest = distance
     }
   }
-  return { position, look: farthest > 0 ? direction(position, center) : [0, 1] }
+  return { position, look: farthest > 0 ? direction(position, center) : [0, 1], distance: Math.max(0, farthest) }
 }
 
 /** Limites do cômodo. Num ambiente integrado, só a parte que pertence a ele. */

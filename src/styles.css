@@ -68,6 +68,15 @@ button { font: inherit; color: inherit; }
 .toggle input:checked { background: var(--accent); }
 .toggle input:checked::after { transform: translateX(16px); }
 
+.notice {
+  margin: 0 0 6px; padding: 7px 10px; font-size: 12.5px; line-height: 1.4;
+  border-left: 3px solid var(--notice); background: rgba(255, 255, 255, 0.05);
+}
+.notice strong { color: var(--notice); }
+.notice.ok { --notice: #7fc79a; }
+.notice.tight { --notice: #f0bd5b; }
+.notice.blocks { --notice: #ff8577; }
+
 .legend { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .legend th { font-weight: 400; color: var(--muted); text-align: left; }
 .legend th, .legend td { padding: 4px 2px; border-bottom: 1px solid var(--line); }
