@@ -3,9 +3,16 @@ import type { Project } from '../model/schema'
 import { ImageError, prepareImage, type PlanImage } from '../reader/image'
 import type { Reading } from '../reader/reading'
 import { SAMPLES, simulatedReader, type SampleId } from '../reader/simulated'
+import type { Work } from '../storage/work'
+import { SavedWork } from './SavedWork'
 
 type Props = {
   examples: Project[]
+  /** Projeto guardado neste navegador, se houver; `damaged` quando há um que não abre mais. */
+  saved: Work | null
+  damaged: boolean
+  onResume: (work: Work) => void
+  onDelete: (work: Work) => void
   onRead: (image: PlanImage, reading: Reading) => void
   /** Segue sem leitura, para a pessoa desenhar a planta sobre a foto. */
   onDraw: (image: PlanImage) => void
@@ -13,7 +20,7 @@ type Props = {
 }
 
 /** Primeira tela: a pessoa envia a imagem da planta e acompanha a leitura. */
-export function UploadScreen({ examples, onRead, onDraw, onExample }: Props) {
+export function UploadScreen({ examples, saved, damaged, onResume, onDelete, onRead, onDraw, onExample }: Props) {
   const [image, setImage] = useState<PlanImage | null>(null)
   const [sample, setSample] = useState<SampleId>(SAMPLES[0].id)
   const [step, setStep] = useState<string | null>(null)
@@ -62,6 +69,9 @@ export function UploadScreen({ examples, onRead, onDraw, onExample }: Props) {
         <p>Envie a planta do seu apartamento e veja em 3D, com móveis em tamanho real, o que cabe nele.</p>
       </header>
 
+      {saved && !image && <SavedWork work={saved} onResume={() => onResume(saved)} onDelete={() => onDelete(saved)} />}
+      {damaged && <p className="notice tight">Havia um projeto guardado aqui, mas ele não abre mais. Será preciso começar de novo.</p>}
+
       <input
         ref={input}
         className="hidden-input"
@@ -102,6 +112,7 @@ export function UploadScreen({ examples, onRead, onDraw, onExample }: Props) {
 
       {image && !step && (
         <>
+          {saved && <p className="notice tight">Quando você começar a desenhar, esta planta toma o lugar do projeto guardado.</p>}
           <div className="choices">
             <button className="btn" onClick={() => input.current?.click()}>Trocar imagem</button>
             <button className="btn primary" onClick={() => onDraw(image)}>Desenhar sobre a foto</button>

@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import apartamento32 from './data/apartamento-32m2.json'
 import apartamento38 from './data/apartamento-38m2.json'
 import { arrange, furnish, type RoomLayouts } from './model/arrange'
 import { projectSchema, type Project } from './model/schema'
+import { deleteWork, loadWork, saveWork } from './storage/database'
+import { useAutosave } from './storage/useAutosave'
+import { hasWork, type Work } from './storage/work'
 import { useViewer } from './store'
 import { ApartmentView } from './ui/ApartmentView'
 import { blankDraft, CheckScreen, newDraft, type Draft } from './ui/CheckScreen'
@@ -26,19 +29,53 @@ export function App() {
   const [draft, setDraft] = useState<Draft | null>(null)
   const resetView = useViewer((s) => s.resetView)
 
-  const view = (project: Project, example: boolean) => {
+  /** O projeto guardado, para a primeira tela oferecer. */
+  const [saved, setSaved] = useState<Work | null>(null)
+  const [damaged, setDamaged] = useState(false)
+
+  useEffect(() => {
+    // Sem acesso ao banco, como em algumas janelas anônimas, o site funciona igual, só não guarda.
+    loadWork().then((work) => (work === 'damaged' ? setDamaged(true) : setSaved(work)), () => {})
+  }, [])
+
+  const work = useMemo<Work | null>(() => {
+    if (!draft || !hasWork(draft)) return null
+    const view = screen.name === 'view' && !screen.example ? { project: screen.project, choices: screen.choices } : null
+    return { savedAt: Date.now(), draft, view }
+  }, [draft, screen])
+  const saveFailed = useAutosave(work)
+
+  const view = (project: Project, example: boolean, choices: Record<string, number> = {}) => {
     resetView()
     const isFurnished = project.furniture.length > 0
-    const open = () => setScreen({ name: 'view', project, example, rooms: isFurnished ? [] : arrange(project), choices: {} })
+    const open = () => setScreen({ name: 'view', project, example, rooms: isFurnished ? [] : arrange(project), choices })
     if (isFurnished) return open()
     // Arrumar trava a tela por um instante. A espera deixa o aviso aparecer antes.
     setScreen({ name: 'arranging' })
     setTimeout(open, 50)
   }
   const startOver = () => {
-    if (draft) URL.revokeObjectURL(draft.image.url)
+    if (work) {
+      // A última mudança pode ainda estar esperando o relógio de guardar.
+      saveWork(work).catch(() => {})
+      if (saved && saved.draft.image !== work.draft.image) URL.revokeObjectURL(saved.draft.image.url)
+      setSaved(work)
+      setDamaged(false)
+    } else if (draft && draft.image !== saved?.draft.image) {
+      URL.revokeObjectURL(draft.image.url)
+    }
     setDraft(null)
     setScreen({ name: 'upload' })
+  }
+  const resume = ({ draft, view: last }: Work) => {
+    setDraft(draft)
+    if (last) view(last.project, false, last.choices)
+    else setScreen({ name: 'check' })
+  }
+  const discard = (work: Work) => {
+    deleteWork().catch(() => {})
+    URL.revokeObjectURL(work.draft.image.url)
+    setSaved(null)
   }
 
   const shown = screen.name === 'view' ? screen : null
@@ -49,30 +86,42 @@ export function App() {
 
   if (screen.name === 'arranging') return <p className="loading" role="status">Arrumando os móveis…</p>
   if (screen.name === 'check' && draft) {
-    return <CheckScreen draft={draft} onChange={setDraft} onBack={startOver} onConfirm={(p) => view(p, false)} />
+    return (
+      <>
+        <CheckScreen draft={draft} onChange={setDraft} onBack={startOver} onConfirm={(p) => view(p, false)} />
+        {saveFailed && <SaveFailed />}
+      </>
+    )
   }
   if (screen.name === 'view' && furnished) {
     const { example, rooms, choices } = screen
     const { project, leftOut } = furnished
     return (
-      <ApartmentView
-        examples={example ? examples : []}
-        project={project}
-        leftOut={leftOut}
-        rooms={rooms}
-        choices={choices}
-        onLayout={(room, chosen) =>
-          setScreen((s) => (s.name === 'view' ? { ...s, choices: { ...s.choices, [room]: chosen } } : s))}
-        onSelect={(p) => p !== project && view(p, true)}
-        onCheck={example ? undefined : () => setScreen({ name: 'check' })}
-        onUpload={startOver}
-        onDownload={() => downloadVisit({ project: screen.project, rooms, choices })}
-      />
+      <>
+        <ApartmentView
+          examples={example ? examples : []}
+          project={project}
+          leftOut={leftOut}
+          rooms={rooms}
+          choices={choices}
+          onLayout={(room, chosen) =>
+            setScreen((s) => (s.name === 'view' ? { ...s, choices: { ...s.choices, [room]: chosen } } : s))}
+          onSelect={(p) => p !== project && view(p, true)}
+          onCheck={example ? undefined : () => setScreen({ name: 'check' })}
+          onUpload={startOver}
+          onDownload={() => downloadVisit({ project: screen.project, rooms, choices })}
+        />
+        {saveFailed && <SaveFailed />}
+      </>
     )
   }
   return (
     <UploadScreen
       examples={examples}
+      saved={saved}
+      damaged={damaged}
+      onResume={resume}
+      onDelete={discard}
       onExample={(p) => view(p, true)}
       onDraw={(image) => {
         setDraft(blankDraft(image))
@@ -85,3 +134,9 @@ export function App() {
     />
   )
 }
+
+const SaveFailed = () => (
+  <p className="notice blocks save-failed" role="alert">
+    Não consegui guardar o projeto neste navegador. Se fechar a página, o desenho se perde.
+  </p>
+)

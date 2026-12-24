@@ -183,6 +183,15 @@ button { font: inherit; color: inherit; }
 .progress { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .progress p { margin: 0; }
 .progress .btn { width: auto; }
+.saved {
+  display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px 14px; align-items: center;
+  padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255, 255, 255, 0.04);
+}
+.saved img { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; background: #000; }
+.saved strong { font-size: 17px; }
+.saved small { display: block; color: var(--muted); font-size: 13px; }
+.saved .choices { grid-column: 1 / -1; }
+.save-failed { position: fixed; left: 50%; top: 12px; z-index: 30; width: max-content; max-width: min(92vw, 420px); transform: translateX(-50%); background: #2a272e; }
 .examples h2 { margin: 8px 0; color: var(--muted); font-size: 14px; font-weight: 400; }
 
 .check { display: grid; grid-template-columns: minmax(0, 1fr) 380px; overflow: hidden; }
