@@ -18,7 +18,7 @@ type Props = {
   examples: Project[]
   project: Project
   onSelect: (project: Project) => void
-  /** Volta à conferência das medidas; só existe para a planta que a pessoa enviou. */
+  /** Volta à conferência da planta; só existe para a planta que a pessoa enviou. */
   onCheck?: () => void
   onUpload: () => void
 }
@@ -48,7 +48,7 @@ export function Panel({ examples, project, onSelect, onCheck, onUpload }: Props)
               {p.name.replace('Apartamento ', '')}
             </button>
           ))}
-          {onCheck && <button className="btn" onClick={onCheck}>Corrigir medidas</button>}
+          {onCheck && <button className="btn" onClick={onCheck}>Corrigir a planta</button>}
           {onCheck && <button className="btn" onClick={onUpload}>Outra planta</button>}
         </div>
         {!onCheck && <button className="btn primary send" onClick={onUpload}>Enviar a minha planta</button>}

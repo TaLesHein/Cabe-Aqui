@@ -1,53 +1,285 @@
-import { useMemo, useRef, type KeyboardEvent, type PointerEvent } from 'react'
-import { dimensionLine, wallFootprint } from '../model/geometry'
-import { openingFootprint } from '../model/openings'
-import { projection } from '../model/projection'
-import type { Point } from '../model/schema'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  addOpening, addRoom, addWall, moveOpening, moveWall, moveWallEnd, pick, remove, setRoom, type Edit, type Selection,
+} from '../model/editing'
+import { add, dimensionLine, direction, wallFootprint } from '../model/geometry'
+import { doorSwing, openingFootprint } from '../model/openings'
+import { projection, unprojection } from '../model/projection'
+import type { Point, Project } from '../model/schema'
 import type { PlanImage } from '../reader/image'
 import type { Reading } from '../reader/reading'
+
+export type Tool = 'select' | 'door' | 'sliding-door' | 'window' | 'wall' | 'room' | 'fit'
 
 type Props = {
   image: PlanImage
   reading: Reading
+  /** Com as medidas em foco, a foto só mostra; com o desenho em foco, ela edita. */
+  editable: boolean
+  tool: Tool
+  selection: Selection | null
   /** Cota em destaque, pelo nome. */
-  selected: string | null
+  measure: string | null
   label: string
+  onSelect: (selection: Selection | null) => void
+  /** Conserto terminado; `selection` é a peça que passa a ficar escolhida. */
+  onEdit: (edit: Edit, selection: Selection | null) => void
   onMoveAnchor: (index: number, position: Point) => void
 }
 
+type View = { zoom: number; x: number; y: number }
+type Handle = 'body' | 'a' | 'b'
+type Gesture =
+  | { kind: 'pan'; view: View; start: Point; tap: boolean }
+  | { kind: 'anchor'; index: number }
+  | { kind: 'move'; item: Selection; handle: Handle; start: Point; from: Point; active: boolean }
+  | { kind: 'draw'; start: Point; from: Point }
+
+const WHOLE: View = { zoom: 1, x: 0, y: 0 }
+const MAX_ZOOM = 6
+const ZOOM_STEP = 1.6
+/** Movimento, em pixels, que separa um toque de um arraste. */
+const DRAG = 5
+/** Distância em que a peça gruda no alinhamento das outras, em pixels de tela e no máximo em mm. */
+const SNAP = 8
+const MAX_SNAP = 150
 const KEY_STEP = 0.002
+const KEY_MM = 10
 const ARROWS: Record<string, Point> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 }
-const clamp = (v: number) => Math.max(0, Math.min(1, v))
+/** Menor tamanho, em pixels de tela, da unidade de desenho: mantém os nomes com 11 px no celular. */
+const MIN_UNIT = 6.5
+const clamp = (v: number, min = 0, max = 1) => Math.max(min, Math.min(max, v))
+const same = (a: Selection | null, b: Selection) => a?.kind === b.kind && a.id === b.id
 
-/** A leitura desenhada sobre a imagem, com quatro cantos que a pessoa arrasta para encaixar. */
-export function PlanOverlay({ image, reading, selected, label, onMoveAnchor }: Props) {
-  const svg = useRef<SVGSVGElement>(null)
-  const { project, anchors } = reading
+/** Aplica o arraste de `from` até `to`, sempre a partir do projeto do começo do gesto. */
+function dragged(project: Project, { kind, id }: Selection, handle: Handle, from: Point, to: Point, snap: number): Edit {
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]]
+  if (kind === 'room') {
+    const [x, y] = project.rooms.find((r) => r.id === id)!.point
+    return setRoom(project, id, { point: [x + dx, y + dy] })
+  }
+  if (kind === 'opening') {
+    const opening = project.openings.find((o) => o.id === id)!
+    const wall = project.walls.find((w) => w.id === opening.wall)!
+    const [x, y] = add(wall.a, direction(wall.a, wall.b), opening.offset + opening.width / 2)
+    return moveOpening(project, id, [x + dx, y + dy], 400)
+  }
+  const wall = project.walls.find((w) => w.id === id)!
+  if (handle !== 'body') return moveWallEnd(project, id, handle, [wall[handle][0] + dx, wall[handle][1] + dy], snap)
+  return moveWall(project, id, wall.a[0] === wall.b[0] ? dx : dy, snap)
+}
+
+/** A leitura desenhada sobre a foto. Toques e arrastes viram consertos no modelo, em mm. */
+export function PlanOverlay(props: Props) {
+  const { image, reading, editable, tool, selection, measure, label, onSelect, onEdit, onMoveAnchor } = props
+  const { anchors } = reading
   const { width, height } = image
-  // Traços e letras em proporção à imagem: a tela é que muda de tamanho, não o desenho.
-  const unit = Math.max(width, height) / 100
+  const frame = useRef<HTMLDivElement>(null)
+  const svg = useRef<SVGSVGElement>(null)
+  const pointers = useRef(new Map<number, Point>())
+  const gesture = useRef<Gesture | null>(null)
+  const [view, setView] = useState(WHOLE)
+  const [frameWidth, setFrameWidth] = useState(0)
+  /** Resultado do arraste em andamento; vale para desenhar, mas só vira conserto ao soltar. */
+  const [preview, setPreview] = useState<Edit | null>(null)
+  const project = preview?.ok ? preview.project : reading.project
 
-  const toImage = useMemo(() => {
-    const place = projection(anchors.map((a) => a.plan), anchors.map((a) => a.image))
-    return place && ((p: Point): Point => {
+  // Traços e letras em proporção à foto e ao zoom, para terem sempre o mesmo tamanho na tela.
+  const unit = Math.max(Math.max(width, height) / 100, (MIN_UNIT * width) / (frameWidth || width)) / view.zoom
+  const [toImage, toPlan] = useMemo(() => {
+    const [plan, photo] = [anchors.map((a) => a.plan), anchors.map((a) => a.image)]
+    const place = projection(plan, photo)
+    const onPhoto = place && ((p: Point): Point => {
       const [u, v] = place(p)
       return [u * width, v * height]
     })
+    return [onPhoto, unprojection(plan, photo)]
   }, [anchors, width, height])
 
   const path = (points: Point[]) => (toImage ? points.map((p) => toImage(p).map((v) => v.toFixed(1)).join()).join(' ') : '')
-  const dimension = project.dimensions.find((d) => d.name === selected)
-  const line = dimension && toImage && dimensionLine(project, dimension)?.map(toImage)
 
-  const drag = (index: number) => (e: PointerEvent<SVGGElement>) => {
-    if (e.type === 'pointerdown') e.currentTarget.setPointerCapture(e.pointerId)
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+  const toFraction = ([x, y]: Point): Point => {
     const box = svg.current!.getBoundingClientRect()
-    onMoveAnchor(index, [clamp((e.clientX - box.left) / box.width), clamp((e.clientY - box.top) / box.height)])
+    return [(x - box.left) / box.width, (y - box.top) / box.height]
   }
-  const nudge = (index: number) => (e: KeyboardEvent) => {
+  const planAt = (screen: Point) => toPlan?.(toFraction(screen)) ?? null
+  /** Quantos mm da planta cabem em `pixels` da tela, perto daquele ponto. */
+  const reachAt = ([x, y]: Point, pixels: number) => {
+    const [p, q] = [planAt([x, y]), planAt([x + pixels, y])]
+    return p && q ? Math.hypot(q[0] - p[0], q[1] - p[1]) : 0
+  }
+  const snapAt = (screen: Point) => Math.min(MAX_SNAP, reachAt(screen, SNAP))
+
+  const place = ({ zoom, x, y }: View): View => {
+    const box = frame.current!
+    const z = clamp(zoom, 1, MAX_ZOOM)
+    return { zoom: z, x: clamp(x, box.clientWidth * (1 - z), 0), y: clamp(y, box.clientHeight * (1 - z), 0) }
+  }
+  /** Aproxima mantendo parado o ponto da foto que está sob `screen`. */
+  const zoomAt = (from: View, factor: number, screen: Point, to = screen) => {
+    const box = frame.current!.getBoundingClientRect()
+    const zoom = clamp(from.zoom * factor, 1, MAX_ZOOM)
+    const k = zoom / from.zoom
+    setView(place({ zoom, x: to[0] - box.left - (screen[0] - box.left - from.x) * k, y: to[1] - box.top - (screen[1] - box.top - from.y) * k }))
+  }
+  const zoomBy = (factor: number) => {
+    const box = frame.current!.getBoundingClientRect()
+    zoomAt(view, factor, [box.left + box.width / 2, box.top + box.height / 2])
+  }
+
+  // O React escuta a roda do mouse sem deixar impedir a rolagem; por isso o ouvinte é direto.
+  const latest = useRef({ view, zoomAt, place })
+  latest.current = { view, zoomAt, place }
+  useEffect(() => {
+    const element = frame.current!
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      latest.current.zoomAt(latest.current.view, Math.exp(-e.deltaY * 0.0015), [e.clientX, e.clientY])
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    // Ao girar o celular, a foto muda de tamanho e não pode sobrar vazio na borda.
+    const resize = new ResizeObserver(() => {
+      setFrameWidth(element.clientWidth)
+      setView((v) => latest.current.place(v))
+    })
+    resize.observe(element)
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      resize.disconnect()
+    }
+  }, [])
+
+  /** Ponta da parede escolhida que está sob o dedo. */
+  const handleAt = (screen: Point, reach: number): Handle => {
+    const wall = selection?.kind === 'wall' && reading.project.walls.find((w) => w.id === selection.id)
+    if (!wall || !toImage) return 'body'
+    const box = svg.current!.getBoundingClientRect()
+    const [a, b] = [wall.a, wall.b].map((p): Point => {
+      const [x, y] = toImage(p)
+      return [box.left + (x / width) * box.width, box.top + (y / height) * box.height]
+    })
+    const [toA, toB] = [a, b].map((p) => Math.hypot(p[0] - screen[0], p[1] - screen[1]))
+    // Numa parede curta na tela, as pontas não podem ocupar o lugar de pegá-la pelo meio.
+    const limit = Math.min(reach, Math.hypot(a[0] - b[0], a[1] - b[1]) / 4)
+    if (Math.min(toA, toB) > limit) return 'body'
+    return toA < toB ? 'a' : 'b'
+  }
+
+  const pinch = useRef<{ view: View; distance: number; middle: Point } | null>(null)
+  const pinchNow = () => {
+    const [[ax, ay], [bx, by]] = [...pointers.current.values()]
+    return { distance: Math.hypot(ax - bx, ay - by), middle: [(ax + bx) / 2, (ay + by) / 2] as Point }
+  }
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    const screen: Point = [e.clientX, e.clientY]
+    e.currentTarget.setPointerCapture(e.pointerId)
+    pointers.current.set(e.pointerId, screen)
+    if (pointers.current.size === 2) {
+      // Segundo dedo: era para aproximar, não para mover a peça.
+      gesture.current = null
+      setPreview(null)
+      pinch.current = { view, ...pinchNow() }
+      return
+    }
+    if (pointers.current.size > 2) return
+
+    const pan: Gesture = { kind: 'pan', view, start: screen, tap: true }
+    gesture.current = pan
+    const from = planAt(screen)
+    if (!editable || !from) return
+    const touch = e.pointerType !== 'mouse'
+    if (tool === 'fit') {
+      const box = svg.current!.getBoundingClientRect()
+      const distances = anchors.map((a) =>
+        Math.hypot(box.left + a.image[0] * box.width - screen[0], box.top + a.image[1] * box.height - screen[1]))
+      const index = distances.indexOf(Math.min(...distances))
+      if (distances[index] <= (touch ? 28 : 16)) gesture.current = { kind: 'anchor', index }
+    } else if (tool === 'wall') {
+      gesture.current = { kind: 'draw', start: screen, from }
+    } else if (tool === 'select') {
+      const handle = handleAt(screen, touch ? 22 : 12)
+      const item = handle !== 'body' ? selection : pick(reading.project, from, reachAt(screen, touch ? 22 : 10))
+      // No toque, só se arrasta o que já está escolhido: evita mexer numa parede ao mover a foto.
+      if (item && (!touch || same(selection, item))) {
+        gesture.current = { kind: 'move', item, handle, start: screen, from, active: false }
+      }
+    }
+  }
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(e.pointerId)) return
+    const screen: Point = [e.clientX, e.clientY]
+    pointers.current.set(e.pointerId, screen)
+    if (pinch.current) {
+      if (pointers.current.size < 2) return
+      const { distance, middle } = pinchNow()
+      zoomAt(pinch.current.view, distance / pinch.current.distance, pinch.current.middle, middle)
+      return
+    }
+    const g = gesture.current
+    if (!g) return
+    if (g.kind === 'anchor') {
+      const [u, v] = toFraction(screen)
+      onMoveAnchor(g.index, [clamp(u), clamp(v)])
+      return
+    }
+    const far = Math.hypot(screen[0] - g.start[0], screen[1] - g.start[1]) > DRAG
+    if (g.kind === 'pan') {
+      if (far) g.tap = false
+      if (!g.tap) setView(place({ ...g.view, x: g.view.x + screen[0] - g.start[0], y: g.view.y + screen[1] - g.start[1] }))
+      return
+    }
+    const to = planAt(screen)
+    if (!to) return
+    let next: Edit
+    if (g.kind === 'move') {
+      if (!g.active && !far) return
+      if (!g.active) onSelect(g.item)
+      g.active = true
+      next = dragged(reading.project, g.item, g.handle, g.from, to, snapAt(screen))
+    } else next = addWall(reading.project, g.from, to, snapAt(screen))
+    // Onde a peça não cabe, o desenho fica no último lugar em que coube.
+    setPreview((last) => (next.ok || !last?.ok ? next : last))
+  }
+
+  const finish = (e: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    pointers.current.delete(e.pointerId)
+    if (pinch.current) {
+      if (pointers.current.size === 0) pinch.current = null
+      return
+    }
+    const g = gesture.current
+    gesture.current = null
+    setPreview(null)
+    if (!g || cancelled || g.kind === 'anchor') return
+    const screen: Point = [e.clientX, e.clientY]
+
+    if (g.kind === 'draw') {
+      const edit = preview ?? addWall(reading.project, g.from, g.from)
+      onEdit(edit, edit.ok ? { kind: 'wall', id: edit.id } : null)
+    } else if (g.kind === 'move') {
+      if (!g.active) onSelect(g.item)
+      else if (preview) onEdit(preview, g.item)
+    } else if (g.tap && editable) {
+      const at = planAt(screen)
+      if (!at) return
+      const reach = reachAt(screen, e.pointerType === 'mouse' ? 12 : 24)
+      if (tool === 'select') onSelect(pick(reading.project, at, reach))
+      else if (tool === 'room') {
+        const edit = addRoom(reading.project, at)
+        onEdit(edit, edit.ok ? { kind: 'room', id: edit.id } : null)
+      } else if (tool !== 'fit' && tool !== 'wall') {
+        const edit = addOpening(reading.project, tool, at, reach)
+        onEdit(edit, edit.ok ? { kind: 'opening', id: edit.id } : null)
+      }
+    }
+  }
+
+  const nudgeAnchor = (index: number) => (e: KeyboardEvent) => {
     const arrow = ARROWS[e.key]
     if (!arrow) return
     e.preventDefault()
@@ -55,56 +287,127 @@ export function PlanOverlay({ image, reading, selected, label, onMoveAnchor }: P
     onMoveAnchor(index, [clamp(u + arrow[0] * KEY_STEP), clamp(v + arrow[1] * KEY_STEP)])
   }
 
+  /** O que cada peça precisa para ser escolhida, movida e apagada também pelo teclado. */
+  const piece = (item: Selection, name: string) =>
+    editable && tool === 'select'
+      ? {
+          role: 'button',
+          tabIndex: 0,
+          'aria-label': name,
+          'aria-pressed': same(selection, item),
+          onKeyDown: (e: KeyboardEvent) => {
+            const arrow = ARROWS[e.key]
+            if (e.key === 'Enter' || e.key === ' ') onSelect(item)
+            else if (e.key === 'Delete' || e.key === 'Backspace') onEdit(remove(reading.project, item), null)
+            else if (arrow) onEdit(dragged(reading.project, item, 'body', [0, 0], [arrow[0] * KEY_MM, arrow[1] * KEY_MM], 0), item)
+            else return
+            e.preventDefault()
+          },
+        }
+      : {}
+
+  const dimension = !editable && project.dimensions.find((d) => d.name === measure)
+  const line = dimension && toImage && dimensionLine(project, dimension)?.map(toImage)
+  const chosen = (item: Selection) => (editable && same(selection, item) ? ' chosen' : '')
+  const chosenWall = editable && tool === 'select' && selection?.kind === 'wall' && project.walls.find((w) => w.id === selection.id)
+  const hasEnds = chosenWall && (chosenWall.a[0] === chosenWall.b[0] || chosenWall.a[1] === chosenWall.b[1])
+
   return (
     <div className="plan" style={{ aspectRatio: `${width} / ${height}`, '--ratio': width / height } as React.CSSProperties}>
-      <img src={image.url} alt="Planta enviada" draggable={false} />
-      <svg ref={svg} viewBox={`0 0 ${width} ${height}`}>
-        {project.walls.map((w) => (
-          <polygon key={w.id} className="wall" points={path(wallFootprint(w, project.walls))} strokeWidth={unit * 0.15} />
-        ))}
-        {project.openings.map((o) => (
-          <polygon
-            key={o.id}
-            className={o.type === 'window' ? 'opening window' : 'opening door'}
-            points={path(openingFootprint(o, project.walls.find((w) => w.id === o.wall)!))}
-          />
-        ))}
-        {!line && toImage && project.rooms.map((r) => {
-          const [x, y] = toImage(r.point)
-          return <text key={r.id} x={x} y={y} fontSize={unit * 1.7} strokeWidth={unit * 0.4}>{r.name}</text>
-        })}
-        {line && (
-          <g className="measure">
-            <line x1={line[0][0]} y1={line[0][1]} x2={line[1][0]} y2={line[1][1]} strokeWidth={unit * 0.6} />
-            {line.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={unit * 0.8} />)}
-            <text
-              x={(line[0][0] + line[1][0]) / 2}
-              y={(line[0][1] + line[1][1]) / 2 - unit}
-              fontSize={unit * 2.6}
-              strokeWidth={unit * 0.6}
-            >
-              {label}
-            </text>
-          </g>
-        )}
-        {anchors.map((a, i) => (
-          <g
-            key={i}
-            className="anchor"
-            role="button"
-            tabIndex={0}
-            aria-label={`Canto ${i + 1} do encaixe. Use as setas para mover`}
-            transform={`translate(${a.image[0] * width} ${a.image[1] * height})`}
-            onPointerDown={drag(i)}
-            onPointerMove={drag(i)}
-            onKeyDown={nudge(i)}
-          >
-            {/* Área invisível do tamanho de um dedo em volta do ponto */}
-            <circle className="touch-area" r={unit * 6} />
-            <circle className="dot" r={unit * 1.5} strokeWidth={unit * 0.4} />
-          </g>
-        ))}
-      </svg>
+      <div
+        ref={frame}
+        className={`plan-frame ${editable ? tool : ''}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(e) => finish(e, false)}
+        onPointerCancel={(e) => finish(e, true)}
+      >
+        <div className="plan-content" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+          <img src={image.url} alt="Planta enviada" draggable={false} />
+          <svg ref={svg} viewBox={`0 0 ${width} ${height}`}>
+            {project.walls.map((w, i) => (
+              <polygon
+                key={w.id}
+                className={`wall${chosen({ kind: 'wall', id: w.id })}`}
+                points={path(wallFootprint(w, project.walls))}
+                strokeWidth={unit * 0.15}
+                {...piece({ kind: 'wall', id: w.id }, `Parede ${i + 1}`)}
+              />
+            ))}
+            {project.openings.map((o) => {
+              const wall = project.walls.find((w) => w.id === o.wall)!
+              const kind = o.type === 'window' ? 'window' : 'door'
+              const name = o.type === 'window' ? 'Janela' : o.type === 'door' && o.entrance ? 'Porta de entrada' : 'Porta'
+              return (
+                <g key={o.id} className={`opening ${kind}${chosen({ kind: 'opening', id: o.id })}`} {...piece({ kind: 'opening', id: o.id }, name)}>
+                  {o.type === 'door' && <polygon className="swing" points={path(doorSwing(o, wall))} strokeWidth={unit * 0.2} />}
+                  <polygon points={path(openingFootprint(o, wall))} strokeWidth={unit * 0.4} />
+                </g>
+              )
+            })}
+            {!line && toImage && project.rooms.map((r) => {
+              const [x, y] = toImage(r.point)
+              return (
+                <text
+                  key={r.id}
+                  className={`room${chosen({ kind: 'room', id: r.id })}`}
+                  x={x}
+                  y={y}
+                  dominantBaseline="middle"
+                  fontSize={unit * 1.7}
+                  strokeWidth={unit * 0.4}
+                  {...piece({ kind: 'room', id: r.id }, `Cômodo ${r.name}`)}
+                >
+                  {r.name}
+                </text>
+              )
+            })}
+            {toImage && project.openings.map((o) => {
+              if (o.type !== 'door' || !o.entrance) return null
+              const wall = project.walls.find((w) => w.id === o.wall)!
+              const [x, y] = toImage(add(wall.a, direction(wall.a, wall.b), o.offset + o.width / 2))
+              return <text key={o.id} className="entrance" x={x} y={y - unit * 1.4} fontSize={unit * 1.5} strokeWidth={unit * 0.4}>Entrada</text>
+            })}
+            {hasEnds && toImage && [chosenWall.a, chosenWall.b].map((p, i) => {
+              const [x, y] = toImage(p)
+              return <circle key={i} className="end" cx={x} cy={y} r={unit * 1.1} strokeWidth={unit * 0.35} />
+            })}
+            {line && (
+              <g className="measure">
+                <line x1={line[0][0]} y1={line[0][1]} x2={line[1][0]} y2={line[1][1]} strokeWidth={unit * 0.6} />
+                {line.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={unit * 0.8} />)}
+                <text
+                  x={(line[0][0] + line[1][0]) / 2}
+                  y={(line[0][1] + line[1][1]) / 2 - unit}
+                  fontSize={unit * 2.6}
+                  strokeWidth={unit * 0.6}
+                >
+                  {label}
+                </text>
+              </g>
+            )}
+            {editable && tool === 'fit' && anchors.map((a, i) => (
+              <circle
+                key={i}
+                className="dot"
+                role="button"
+                tabIndex={0}
+                aria-label={`Canto ${i + 1} do encaixe. Use as setas para mover`}
+                cx={a.image[0] * width}
+                cy={a.image[1] * height}
+                r={unit * 1.5}
+                strokeWidth={unit * 0.4}
+                onKeyDown={nudgeAnchor(i)}
+              />
+            ))}
+          </svg>
+        </div>
+      </div>
+      {preview && !preview.ok && gesture.current?.kind === 'move' && <p className="plan-message">{preview.message}</p>}
+      <div className="zoom">
+        <button aria-label="Aproximar" disabled={view.zoom >= MAX_ZOOM} onClick={() => zoomBy(ZOOM_STEP)}>+</button>
+        <button aria-label="Afastar" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)}>−</button>
+      </div>
     </div>
   )
 }

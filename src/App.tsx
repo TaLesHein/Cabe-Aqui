@@ -3,7 +3,7 @@ import apartamento32 from './data/apartamento-32m2.json'
 import apartamento38 from './data/apartamento-38m2.json'
 import { projectSchema, type Project } from './model/schema'
 import { useViewer } from './store'
-import { CheckScreen, type Draft } from './ui/CheckScreen'
+import { CheckScreen, newDraft, type Draft } from './ui/CheckScreen'
 import { Hud } from './ui/Hud'
 import { Joystick } from './ui/Joystick'
 import { Panel } from './ui/Panel'
@@ -58,7 +58,7 @@ export function App() {
       examples={examples}
       onExample={(p) => view(p, true)}
       onRead={(image, reading) => {
-        setDraft({ image, reading, typed: {}, checked: [] })
+        setDraft(newDraft(image, reading))
         setScreen({ name: 'check' })
       }}
     />

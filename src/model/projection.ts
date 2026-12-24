@@ -25,3 +25,10 @@ export function projection(from: Point[], to: Point[]): ((point: Point) => Point
     return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]
   }
 }
+
+/** O caminho de volta: de um ponto da foto, em fração da largura e da altura, para mm na planta. */
+export function unprojection(plan: Point[], image: Point[]): ((point: Point) => Point) | null {
+  const enlarge = ([u, v]: Point): Point => [u * 1000, v * 1000]
+  const back = projection(image.map(enlarge), plan)
+  return back && ((p) => back(enlarge(p)))
+}

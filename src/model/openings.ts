@@ -14,6 +14,21 @@ export function openingFootprint(opening: Opening, wall: Wall, from = 0, to = op
   return [add(start, left, half), add(end, left, half), add(end, left, -half), add(start, left, -half)]
 }
 
+/** Área que a folha varre ao abrir, como o arco desenhado nas plantas. O primeiro ponto é a dobradiça. */
+export function doorSwing(door: Door, wall: Wall): Point[] {
+  const STEPS = 8
+  const dir = direction(wall.a, wall.b)
+  const side = door.opensTo === 'left' ? 1 : -1
+  const out: Point = [dir[1] * side, -dir[0] * side]
+  const [hingeAt, sign] = door.hinge === 'start' ? [door.offset, 1] : [door.offset + door.width, -1]
+  const hinge = add(add(wall.a, dir, hingeAt), out, wall.thickness / 2)
+  const arc = Array.from({ length: STEPS + 1 }, (_, i) => {
+    const angle = (i / STEPS) * (Math.PI / 2)
+    return add(add(hinge, dir, sign * Math.cos(angle) * door.width), out, Math.sin(angle) * door.width)
+  })
+  return [hinge, ...arc]
+}
+
 /**
  * Corta a parede nos vãos: trechos inteiros entre eles, peitoril embaixo e verga em cima.
  * As pontas continuam em meia-esquadria, para os cantos do apartamento não mudarem.

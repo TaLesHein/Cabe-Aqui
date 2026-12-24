@@ -11,8 +11,8 @@ const SAME_RUN = 40
 /** Até onde uma parede pode parar antes de outra e ainda servir de referência para ela. */
 const REACH = 200
 
-type Limit = Pick<Wall, 'id' | 'a' | 'b' | 'thickness'>
-type Axis = 0 | 1
+export type Limit = Pick<Wall, 'id' | 'a' | 'b' | 'thickness'>
+export type Axis = 0 | 1
 
 /** Posição antiga → posição nova, para cada linha de parede de um eixo. */
 type Shift = { from: number[]; to: number[] }
@@ -22,10 +22,10 @@ export type Correction =
   /** `dimensions` são as cotas que não fecham entre si. */
   | { ok: false; message: string; dimensions: string[] }
 
-const limitsOf = (project: Project): Limit[] => [...project.walls, ...project.dividers]
+export const limitsOf = (project: Project): Limit[] => [...project.walls, ...project.dividers]
 
 /** Eixo em que a parede tem uma posição única: 0 se é vertical, 1 se é horizontal, null se é inclinada. */
-const axisOf = (w: Limit): Axis | null => (w.a[0] === w.b[0] ? 0 : w.a[1] === w.b[1] ? 1 : null)
+export const axisOf = (w: Limit): Axis | null => (w.a[0] === w.b[0] ? 0 : w.a[1] === w.b[1] ? 1 : null)
 
 /**
  * Acha as novas posições das paredes de um eixo por mínimos quadrados: cada cota é uma equação
@@ -75,14 +75,15 @@ function moved({ from, to }: Shift, value: number): number {
   return to[i - 1] + (to[i] - to[i - 1]) * k
 }
 
-type Placed = { id: string; wall: string; offset: number; length: number; side?: string }
+export type Placed = { id: string; wall: string; offset: number; length: number; side?: string }
 
 /**
  * Novos `offset` do que está preso às paredes. Peças encostadas andam juntas e mantêm a distância
  * até a parede mais próxima: a porta continua a 5 cm do canto e o fogão, colado na bancada.
  */
-function moveAlongWalls(before: Project, after: Project, shifts: [Shift, Shift], items: Placed[]): Map<string, number> {
+export function moveAlongWalls(before: Project, after: Project, items: Placed[]): Map<string, number> {
   const offsets = new Map(items.map((i) => [i.id, i.offset]))
+  const newPlace = new Map(limitsOf(after).map((w) => [w.id, w.a]))
   before.walls.forEach((wall, index) => {
     const across = axisOf(wall)
     if (across === null) return
@@ -100,7 +101,7 @@ function moveAlongWalls(before: Project, after: Project, shifts: [Shift, Shift],
     const faces = references.flatMap((w) =>
       [-w.thickness / 2, w.thickness / 2].map((half) => ({
         at: w.a[axis] + half,
-        shift: moved(shifts[axis], w.a[axis]) - w.a[axis],
+        shift: newPlace.get(w.id)![axis] - w.a[axis],
       })),
     )
     if (faces.length === 0) return
@@ -134,9 +135,14 @@ function moveAlongWalls(before: Project, after: Project, shifts: [Shift, Shift],
   return offsets
 }
 
+/** Os móveis como peças presas às paredes, no formato de `moveAlongWalls`. */
+export const placedFurniture = (project: Project): Placed[] =>
+  project.furniture.map((f) => ({ ...f, length: f.facing === 'start' || f.facing === 'end' ? f.depth : f.width }))
+
 /**
  * Aplica as medidas que a pessoa conferiu. `values` traz, em mm, o valor de cada cota pelo nome.
- * Só as cotas que mudaram mexem nas paredes; as outras continuam valendo como estão.
+ * Mexem nas paredes as cotas que mudaram e as que não batem com o desenho, como depois de a pessoa
+ * arrastar uma parede sobre a foto: a cota vale mais que o traço. As outras ficam como estão.
  */
 export function correctDimensions(project: Project, values: Record<string, number>): Correction {
   const valueOf = (d: Dimension) => values[d.name] ?? d.value
@@ -144,13 +150,17 @@ export function correctDimensions(project: Project, values: Record<string, numbe
     const value = valueOf(d)
     return { ...d, value, source: value === d.value ? d.source : ('user' as const) }
   })
-  if (project.dimensions.every((d) => valueOf(d) === d.value)) return { ok: true, project: { ...project, dimensions } }
-
   const targets = new Map<Dimension, number>()
+  let changed = false
   for (const d of project.dimensions) {
     const measured = measureDimension(project, d)
-    if (measured !== null) targets.set(d, valueOf(d) === d.value ? measured : valueOf(d))
+    if (measured === null) continue
+    const keep = valueOf(d) === d.value && Math.abs(measured - d.value) <= TOLERANCE
+    targets.set(d, keep ? measured : valueOf(d))
+    changed ||= !keep
   }
+  if (!changed) return { ok: true, project: { ...project, dimensions } }
+
   const shifts: [Shift, Shift] = [solveAxis(project, targets, 0), solveAxis(project, targets, 1)]
   const move = (p: Point): Point => [Math.round(moved(shifts[0], p[0])), Math.round(moved(shifts[1], p[1]))]
 
@@ -176,11 +186,8 @@ export function correctDimensions(project: Project, values: Record<string, numbe
     return { ok: false, message: 'Com estas medidas, as paredes não fecham os cômodos', dimensions: [] }
   }
 
-  const openings = moveAlongWalls(project, shell, shifts, project.openings.map((o) => ({ ...o, length: o.width })))
-  const furniture = moveAlongWalls(project, shell, shifts, project.furniture.map((f) => ({
-    ...f,
-    length: f.facing === 'start' || f.facing === 'end' ? f.depth : f.width,
-  })))
+  const openings = moveAlongWalls(project, shell, project.openings.map((o) => ({ ...o, length: o.width })))
+  const furniture = moveAlongWalls(project, shell, placedFurniture(project))
   const result = projectSchema.safeParse({
     ...shell,
     openings: project.openings.map((o) => ({ ...o, offset: openings.get(o.id)! })),
