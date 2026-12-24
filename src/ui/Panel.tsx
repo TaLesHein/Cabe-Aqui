@@ -17,16 +17,26 @@ type Props = {
   /** Apartamentos de exemplo para alternar; vazio quando a planta é da pessoa. */
   examples: Project[]
   project: Project
+  /** Peças que não couberam em nenhum lugar do cômodo delas. */
+  leftOut: string[]
+  /** Cômodos mobiliados pelo site: qual arrumação está à mostra e quantas há. */
+  layouts: { room: string; chosen: number; count: number }[]
+  onLayout: (room: string, chosen: number) => void
   onSelect: (project: Project) => void
   /** Volta à conferência da planta; só existe para a planta que a pessoa enviou. */
   onCheck?: () => void
   onUpload: () => void
 }
 
-export function Panel({ examples, project, onSelect, onCheck, onUpload }: Props) {
+export function Panel({ examples, project, leftOut, layouts, onLayout, onSelect, onCheck, onUpload }: Props) {
   const [open, setOpen] = useState(innerWidth >= 700)
   const viewer = useViewer()
   const problems = useMemo(() => furnitureProblems(project), [project])
+
+  // Cozinha, banheiro e área de serviço ainda não têm arrumação automática.
+  const bare = onCheck ? project.rooms.filter((r) => ['kitchen', 'bathroom', 'laundry'].includes(r.type) &&
+    !layouts.some((l) => l.room === r.id)) : []
+  const variable = layouts.filter((l) => l.count > 1)
 
   const moveCamera = (go: () => void) => {
     go()
@@ -86,9 +96,28 @@ export function Panel({ examples, project, onSelect, onCheck, onUpload }: Props)
           </label>
         ))}
 
+        {variable.length > 0 && (
+          <>
+            <h2>Outra arrumação</h2>
+            <div className="rooms">
+              {variable.map(({ room, chosen, count }) => (
+                <button className="btn" key={room} onClick={() => onLayout(room, (chosen + 1) % count)}>
+                  {project.rooms.find((r) => r.id === room)!.name} <small className="count">opção {chosen + 1} de {count}</small>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
         <h2>O que não cabe</h2>
-        {project.furniture.length === 0 && <p className="notice tight">Esta planta ainda está sem móveis.</p>}
-        {project.furniture.length > 0 && !problems.some((p) => p.level === 'blocks') && (
+        {bare.length > 0 && (
+          <p className="notice tight">Ainda sem móveis: {bare.map((r) => r.name).join(', ')}.</p>
+        )}
+        {leftOut.map((name) => (
+          <p className="notice blocks" key={name}><strong>Não cabe</strong> {name}: não há lugar livre com espaço para usar.</p>
+        ))}
+        {project.furniture.length === 0 && leftOut.length === 0 && bare.length === 0 && <p className="notice tight">Esta planta ainda está sem móveis.</p>}
+        {project.furniture.length > 0 && leftOut.length === 0 && !problems.some((p) => p.level === 'blocks') && (
           <p className="notice ok">Todos os móveis cabem e nenhum impede porta ou janela.</p>
         )}
         {problems.map((p) => (

@@ -1,6 +1,7 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import apartamento32 from './data/apartamento-32m2.json'
 import apartamento38 from './data/apartamento-38m2.json'
+import { arrange, furnish, type RoomLayouts } from './model/arrange'
 import { projectSchema, type Project } from './model/schema'
 import { useViewer } from './store'
 import { blankDraft, CheckScreen, newDraft, type Draft } from './ui/CheckScreen'
@@ -14,7 +15,15 @@ const Viewer = lazy(() => import('./scene/Viewer').then((m) => ({ default: m.Vie
 
 const examples = [apartamento32, apartamento38].map((data) => projectSchema.parse(data))
 
-type Screen = { name: 'upload' } | { name: 'check' } | { name: 'view'; project: Project; example: boolean }
+type View = {
+  name: 'view'
+  project: Project
+  example: boolean
+  /** As arrumações possíveis de cada cômodo e a que a pessoa escolheu; vazio quando a planta já vem mobiliada. */
+  rooms: RoomLayouts[]
+  choices: Record<string, number>
+}
+type Screen = { name: 'upload' } | { name: 'check' } | View
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'upload' })
@@ -23,7 +32,7 @@ export function App() {
 
   const view = (project: Project, example: boolean) => {
     resetView()
-    setScreen({ name: 'view', project, example })
+    setScreen({ name: 'view', project, example, rooms: project.furniture.length > 0 ? [] : arrange(project), choices: {} })
   }
   const startOver = () => {
     if (draft) URL.revokeObjectURL(draft.image.url)
@@ -31,11 +40,18 @@ export function App() {
     setScreen({ name: 'upload' })
   }
 
+  const shown = screen.name === 'view' ? screen : null
+  const furnished = useMemo(
+    () => shown && (shown.rooms.length > 0 ? furnish(shown.project, shown.rooms, shown.choices) : { project: shown.project, leftOut: [] }),
+    [shown],
+  )
+
   if (screen.name === 'check' && draft) {
     return <CheckScreen draft={draft} onChange={setDraft} onBack={startOver} onConfirm={(p) => view(p, false)} />
   }
-  if (screen.name === 'view') {
-    const { project, example } = screen
+  if (screen.name === 'view' && furnished) {
+    const { example, rooms, choices } = screen
+    const { project, leftOut } = furnished
     return (
       <>
         <Suspense fallback={<p className="loading" role="status">Montando o apartamento…</p>}>
@@ -44,6 +60,10 @@ export function App() {
         <Panel
           examples={example ? examples : []}
           project={project}
+          leftOut={leftOut}
+          layouts={rooms.map(({ room, layouts }) => ({ room, chosen: choices[room] ?? 0, count: layouts.length }))}
+          onLayout={(room, chosen) =>
+            setScreen((s) => (s.name === 'view' ? { ...s, choices: { ...s.choices, [room]: chosen } } : s))}
           onSelect={(p) => p !== project && view(p, true)}
           onCheck={example ? undefined : () => setScreen({ name: 'check' })}
           onUpload={startOver}

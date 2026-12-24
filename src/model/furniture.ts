@@ -1,5 +1,5 @@
 import { add, covers, direction, freeArea } from './geometry'
-import { isDoor, openingFootprint, wallPieces } from './openings'
+import { isDoor, openingFootprint, wallPieces, type WallPiece } from './openings'
 import type { Door, Furniture, Opening, Point, Project, Wall } from './schema'
 
 const JAMB = 30
@@ -11,8 +11,8 @@ const WINDOW_SPACE = 200
 const TOUCHING = 2
 
 const wallOf = (project: Project, id: string) => project.walls.find((w) => w.id === id)!
-const leftOf = (dir: Point): Point => [dir[1], -dir[0]]
-const flip = (v: Point): Point => [-v[0], -v[1]]
+export const leftOf = (dir: Point): Point => [dir[1], -dir[0]]
+export const flip = (v: Point): Point => [-v[0], -v[1]]
 
 /** Direção da parede e a que sai dela para o lado em que o móvel está. */
 function axes(item: Furniture, wall: Wall) {
@@ -49,7 +49,10 @@ export function overlapDepth(first: Point[], second: Point[]): number {
   let depth = Infinity
   for (const polygon of [first, second]) {
     polygon.forEach((p, i) => {
-      const normal = leftOf(direction(p, polygon[(i + 1) % polygon.length]))
+      const q = polygon[(i + 1) % polygon.length]
+      // Na parede com porta encostada na quina sobra um lado de comprimento zero, que não tem direção.
+      if (p[0] === q[0] && p[1] === q[1]) return
+      const normal = leftOf(direction(p, q))
       const range = (points: Point[]) => {
         const values = points.map((q) => q[0] * normal[0] + q[1] * normal[1])
         return [Math.min(...values), Math.max(...values)]
@@ -104,7 +107,7 @@ function openingZone(opening: Opening, wall: Wall, space: number): Point[] {
 const isRug = (item: Furniture) => item.type === 'rug'
 const isTable = (item: Furniture) => item.type === 'desk' || item.type === 'dining-table'
 /** A cadeira entra embaixo da mesa. */
-const canTuck = (p: Furniture, q: Furniture) =>
+export const canTuck = (p: Furniture, q: Furniture) =>
   (p.type === 'chair' && isTable(q)) || (q.type === 'chair' && isTable(p))
 
 /**
@@ -125,7 +128,7 @@ const FRONT_SPACE: Partial<Record<Furniture['type'], number>> = {
 }
 /** A cama de solteiro se usa pelo lado, então o pé pode encostar na parede. */
 const DOUBLE_BED = 1200
-const frontSpace = (item: Furniture) =>
+export const frontSpace = (item: Furniture) =>
   item.type === 'bed' && item.width < DOUBLE_BED ? 0 : (FRONT_SPACE[item.type] ?? 0)
 
 /** O que está mais baixo que isto se pisa em cima; o que está mais alto que a pessoa não atrapalha. */
@@ -137,17 +140,56 @@ export type Problem = { level: 'blocks' | 'tight'; message: string }
 
 type Solid = { name: string; footprint: Point[]; bottom: number; top: number }
 
+/** Faixa que começa na frente do móvel e avança `depth`: é onde a pessoa fica para usá-lo. */
+export function frontZone(item: Furniture, wall: Wall, depth: number): Point[] {
+  const front = frontOf(item, wall)
+  const along = (p: Point) => p[0] * front[0] + p[1] * front[1]
+  const footprint = furnitureFootprint(item, wall)
+  const face = Math.max(...footprint.map(along))
+  return footprint.map((p) => {
+    const toFace = face - along(p)
+    return add(p, front, toFace > 1 ? toFace : depth)
+  })
+}
+
+/** Se dois contornos se invadem. A caixa em volta de cada um descarta quase todos os pares sem a conta completa. */
+export function collide(a: Point[], b: Point[]): boolean {
+  for (let k = 0; k < 2; k++) {
+    let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity
+    for (const p of a) {
+      if (p[k] < minA) minA = p[k]
+      if (p[k] > maxA) maxA = p[k]
+    }
+    for (const p of b) {
+      if (p[k] < minB) minB = p[k]
+      if (p[k] > maxB) maxB = p[k]
+    }
+    if (Math.min(maxA, maxB) - Math.max(minA, minB) <= TOUCHING) return false
+  }
+  return overlapDepth(a, b) > TOUCHING
+}
+
+export const hitsWall = (item: Furniture, footprint: Point[], pieces: WallPiece[]) =>
+  pieces.some((p) => p.bottom < item.elevation + item.height && p.top > item.elevation && collide(p.footprint, footprint))
+
+/** O que o móvel atrapalha numa porta ou janela: a folha abrir, a pessoa passar ou a luz entrar. */
+export function openingConflict(item: Furniture, footprint: Point[], opening: Opening, wall: Wall): 'swing' | 'passage' | 'window' | null {
+  if (!isDoor(opening)) {
+    const covers = item.elevation + item.height > opening.sill && collide(openingZone(opening, wall, WINDOW_SPACE), footprint)
+    return covers ? 'window' : null
+  }
+  if (item.elevation >= opening.height) return null
+  if (opening.type === 'door' && collide(swingArea(opening, wall), footprint)) return 'swing'
+  return collide(openingZone(opening, wall, DOORWAY_SPACE), footprint) ? 'passage' : null
+}
+
 /** O obstáculo mais próximo dentro do espaço de que o móvel precisa na frente. */
 function nearestInFront(item: Furniture, wall: Wall, solids: Solid[]): { name: string; distance: number } | null {
   const front = frontOf(item, wall)
   const along = (p: Point) => p[0] * front[0] + p[1] * front[1]
   const footprint = furnitureFootprint(item, wall)
   const face = Math.max(...footprint.map(along))
-  // A faixa de uso começa na frente do móvel e avança o espaço recomendado.
-  const zone = footprint.map((p) => {
-    const toFace = face - along(p)
-    return add(p, front, toFace > 1 ? toFace : frontSpace(item))
-  })
+  const zone = frontZone(item, wall, frontSpace(item))
 
   return solids
     .filter((s) => s.bottom < PERSON && s.top > STEP_OVER && overlapDepth(s.footprint, zone) > TOUCHING)
@@ -192,27 +234,18 @@ export function furnitureProblems(project: Project): Problem[] {
     bottom: item.elevation,
     top: item.elevation + item.height,
   }))
-  const collide = (a: Point[], b: Point[]) => overlapDepth(a, b) > TOUCHING
 
   items.forEach(({ item, footprint, bottom, top }, i) => {
     if (!covers(areas, centerOf(footprint))) blocks.push(`${item.name} está fora dos cômodos`)
     if (top > project.ceilingHeight) blocks.push(`${item.name} passa do teto`)
-    if (pieces.some((p) => p.bottom < top && p.top > bottom && collide(p.footprint, footprint))) {
-      blocks.push(`${item.name} invade uma parede`)
-    }
+    if (hitsWall(item, footprint, pieces)) blocks.push(`${item.name} invade uma parede`)
     if (isRug(item)) return
 
     for (const { opening, wall, label } of openings) {
-      if (isDoor(opening)) {
-        if (bottom >= opening.height) continue
-        const inSwing = opening.type === 'door' && collide(swingArea(opening, wall), footprint)
-        if (inSwing) blocks.push(`${item.name} impede ${label} de abrir`)
-        else if (collide(openingZone(opening, wall, DOORWAY_SPACE), footprint)) {
-          blocks.push(`${item.name} atrapalha a passagem: ${label}`)
-        }
-      } else if (top > opening.sill && collide(openingZone(opening, wall, WINDOW_SPACE), footprint)) {
-        blocks.push(`${item.name} cobre ${label}`)
-      }
+      const conflict = openingConflict(item, footprint, opening, wall)
+      if (conflict === 'swing') blocks.push(`${item.name} impede ${label} de abrir`)
+      if (conflict === 'passage') blocks.push(`${item.name} atrapalha a passagem: ${label}`)
+      if (conflict === 'window') blocks.push(`${item.name} cobre ${label}`)
     }
     for (const other of items.slice(i + 1)) {
       if (isRug(other.item) || canTuck(item, other.item)) continue

@@ -67,8 +67,9 @@ export function CameraRig({ project }: { project: Project }) {
   const overview = useMemo(() => {
     void portrait
     const { width, height } = getState().size
+    // Só as paredes contam: trocar a arrumação dos móveis não pode tirar a câmera do lugar.
     return overviewFor(projectBounds(project), toMeters(project.ceilingHeight), width, height)
-  }, [project, portrait, getState])
+  }, [project.walls, project.ceilingHeight, portrait, getState])
   /** Caminho até o ponto clicado: os próximos pontos e há quanto tempo a pessoa não sai do lugar. */
   const route = useRef<{ points: Point[]; stuck: number; turns: boolean }>({ points: [], stuck: 0, turns: true })
   const marker = useRef<THREE.Mesh>(null)

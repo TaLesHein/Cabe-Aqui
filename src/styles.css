@@ -51,6 +51,7 @@ button { font: inherit; color: inherit; }
 .btn[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #2a1d12; font-weight: 600; }
 .choices { display: flex; gap: 8px; }
 .rooms { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.btn .count { display: block; font-size: 11.5px; opacity: 0.75; }
 .btn:hover:not([aria-pressed='true']) { background: rgba(255, 255, 255, 0.14); }
 
 .toggle {
