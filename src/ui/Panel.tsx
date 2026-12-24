@@ -14,21 +14,23 @@ const TOGGLES: { key: keyof Settings; label: string }[] = [
 ]
 
 type Props = {
-  /** Apartamentos de exemplo para alternar; vazio quando a planta é da pessoa. */
-  examples: Project[]
+  /** Apartamentos de exemplo para alternar; sem eles quando a planta é da pessoa. */
+  examples?: Project[]
   project: Project
   /** Peças que não couberam em nenhum lugar do cômodo delas. */
   leftOut: string[]
   /** Cômodos mobiliados pelo site: qual arrumação está à mostra e quantas há. */
   layouts: { room: string; chosen: number; count: number }[]
   onLayout: (room: string, chosen: number) => void
-  onSelect: (project: Project) => void
+  onSelect?: (project: Project) => void
   /** Volta à conferência da planta; só existe para a planta que a pessoa enviou. */
   onCheck?: () => void
-  onUpload: () => void
+  /** Sem este e sem `onDownload`, o painel é o do arquivo baixado, que só mostra o apartamento. */
+  onUpload?: () => void
+  onDownload?: () => Promise<void>
 }
 
-export function Panel({ examples, project, leftOut, layouts, onLayout, onSelect, onCheck, onUpload }: Props) {
+export function Panel({ examples = [], project, leftOut, layouts, onLayout, onSelect, onCheck, onUpload, onDownload }: Props) {
   const [open, setOpen] = useState(innerWidth >= 700)
   const viewer = useViewer()
   const problems = useMemo(() => furnitureProblems(project), [project])
@@ -51,17 +53,18 @@ export function Panel({ examples, project, leftOut, layouts, onLayout, onSelect,
       <aside id="panel" className={open ? 'panel' : 'panel closed'} inert={!open}>
         <h1>{project.name}</h1>
 
-        <h2>Apartamento</h2>
+        {onUpload && <h2>Apartamento</h2>}
         <div className="choices">
           {examples.map((p) => (
-            <button className="btn" key={p.name} aria-pressed={p === project} onClick={() => onSelect(p)}>
+            <button className="btn" key={p.name} aria-pressed={p === project} onClick={() => onSelect?.(p)}>
               {p.name.replace('Apartamento ', '')}
             </button>
           ))}
           {onCheck && <button className="btn" onClick={onCheck}>Corrigir a planta</button>}
           {onCheck && <button className="btn" onClick={onUpload}>Outra planta</button>}
         </div>
-        {!onCheck && <button className="btn primary send" onClick={onUpload}>Enviar a minha planta</button>}
+        {onUpload && !onCheck && <button className="btn primary send" onClick={onUpload}>Enviar a minha planta</button>}
+        {onDownload && <DownloadButton onDownload={onDownload} />}
 
         <h2>Câmera</h2>
         <div className="choices">
@@ -170,5 +173,26 @@ export function Panel({ examples, project, leftOut, layouts, onLayout, onSelect,
         </table>
       </aside>
     </>
+  )
+}
+
+/** Guarda o apartamento num arquivo que abre sem internet. */
+function DownloadButton({ onDownload }: { onDownload: () => Promise<void> }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
+  const download = () => {
+    setState('busy')
+    onDownload().then(() => setState('done'), () => setState('failed'))
+  }
+  return (
+    <div className="download">
+      <button className="btn" disabled={state === 'busy'} onClick={download}>
+        {state === 'busy' ? 'Preparando o arquivo…' : 'Baixar planta'}
+      </button>
+      <p className="hint" role="status">
+        {state === 'done' ? 'Pronto. Abra o arquivo no navegador, mesmo sem internet.'
+          : state === 'failed' ? 'Não consegui preparar o arquivo. Confira a internet e tente de novo.'
+          : 'Um arquivo para guardar e rever quando quiser.'}
+      </p>
+    </div>
   )
 }

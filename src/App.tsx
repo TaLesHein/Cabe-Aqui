@@ -1,17 +1,13 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import apartamento32 from './data/apartamento-32m2.json'
 import apartamento38 from './data/apartamento-38m2.json'
 import { arrange, furnish, type RoomLayouts } from './model/arrange'
 import { projectSchema, type Project } from './model/schema'
 import { useViewer } from './store'
+import { ApartmentView } from './ui/ApartmentView'
 import { blankDraft, CheckScreen, newDraft, type Draft } from './ui/CheckScreen'
-import { Hud } from './ui/Hud'
-import { Joystick, WalkArrows } from './ui/Joystick'
-import { Panel } from './ui/Panel'
 import { UploadScreen } from './ui/UploadScreen'
-
-// O 3D é a parte pesada do site: só é baixado quando a pessoa vai vê-lo.
-const Viewer = lazy(() => import('./scene/Viewer').then((m) => ({ default: m.Viewer })))
+import { downloadVisit } from './visit/file'
 
 const examples = [apartamento32, apartamento38].map((data) => projectSchema.parse(data))
 
@@ -59,25 +55,19 @@ export function App() {
     const { example, rooms, choices } = screen
     const { project, leftOut } = furnished
     return (
-      <>
-        <Suspense fallback={<p className="loading" role="status">Montando o apartamento…</p>}>
-          <Viewer project={project} />
-        </Suspense>
-        <Panel
-          examples={example ? examples : []}
-          project={project}
-          leftOut={leftOut}
-          layouts={rooms.map(({ room, layouts }) => ({ room, chosen: choices[room] ?? 0, count: layouts.length }))}
-          onLayout={(room, chosen) =>
-            setScreen((s) => (s.name === 'view' ? { ...s, choices: { ...s.choices, [room]: chosen } } : s))}
-          onSelect={(p) => p !== project && view(p, true)}
-          onCheck={example ? undefined : () => setScreen({ name: 'check' })}
-          onUpload={startOver}
-        />
-        <Joystick />
-        <WalkArrows />
-        <Hud />
-      </>
+      <ApartmentView
+        examples={example ? examples : []}
+        project={project}
+        leftOut={leftOut}
+        rooms={rooms}
+        choices={choices}
+        onLayout={(room, chosen) =>
+          setScreen((s) => (s.name === 'view' ? { ...s, choices: { ...s.choices, [room]: chosen } } : s))}
+        onSelect={(p) => p !== project && view(p, true)}
+        onCheck={example ? undefined : () => setScreen({ name: 'check' })}
+        onUpload={startOver}
+        onDownload={() => downloadVisit({ project: screen.project, rooms, choices })}
+      />
     )
   }
   return (
