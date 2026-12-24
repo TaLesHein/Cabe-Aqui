@@ -22,16 +22,29 @@ const wall = z.object({
 /** Limite entre dois cômodos sem parede, como a soleira entre cozinha e área de serviço. */
 const divider = z.object({ id, a: point, b: point, thickness: positiveMm })
 
-/** Porta ou janela. `offset` é a distância do ponto `a` da parede até o início do vão. */
-const opening = z.object({
+/** O que todo vão tem. `offset` é a distância do ponto `a` da parede até o início do vão. */
+const openingBase = z.object({
   id,
-  type: z.enum(['door', 'window']),
   wall: id,
   offset: mm.nonnegative(),
   width: positiveMm,
   height: positiveMm,
   sill: mm.nonnegative(),
 })
+
+const opening = z.discriminatedUnion('type', [
+  openingBase.extend({ type: z.literal('window') }),
+  openingBase.extend({ type: z.literal('sliding-door') }),
+  openingBase.extend({
+    type: z.literal('door'),
+    /** Ponta do vão em que fica a dobradiça, no sentido a→b da parede. */
+    hinge: z.enum(['start', 'end']),
+    /** Lado para onde a folha abre, de quem anda de `a` para `b`. */
+    opensTo: z.enum(['left', 'right']),
+    /** A porta de entrada começa fechada; as outras, abertas. */
+    entrance: z.boolean().optional(),
+  }),
+])
 
 /** O cômodo guarda só um ponto interno; o contorno é calculado pelas paredes. */
 const room = z.object({
@@ -87,6 +100,10 @@ export const projectSchema = z
       if (o.sill + o.height > (w.height ?? project.ceilingHeight)) {
         fail(['openings', i], `O vão ${o.id} passa do topo da parede`)
       }
+      const overlaps = project.openings
+        .slice(0, i)
+        .some((p) => p.wall === o.wall && p.offset < o.offset + o.width && o.offset < p.offset + p.width)
+      if (overlaps) fail(['openings', i], `O vão ${o.id} invade outro vão da mesma parede`)
     })
 
     project.dimensions.forEach((d, i) => {
@@ -99,6 +116,9 @@ export const projectSchema = z
 export type Project = z.infer<typeof projectSchema>
 export type Wall = Project['walls'][number]
 export type Divider = Project['dividers'][number]
+export type Opening = Project['openings'][number]
+export type Door = Extract<Opening, { type: 'door' }>
+export type SlidingDoor = Extract<Opening, { type: 'sliding-door' }>
 export type Room = Project['rooms'][number]
 export type Dimension = Project['dimensions'][number]
 export type Point = [number, number]

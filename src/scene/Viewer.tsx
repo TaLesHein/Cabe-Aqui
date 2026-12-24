@@ -7,6 +7,7 @@ import { useViewer } from '../store'
 import { Apartment } from './Apartment'
 import { DimensionLabels } from './DimensionLabels'
 import { Lights } from './Lights'
+import { Openings } from './Openings'
 import { OrbitCamera } from './OrbitCamera'
 import { Performance } from './Performance'
 import { isLightDevice, toMeters } from './units'
@@ -25,6 +26,7 @@ export function Viewer({ project }: { project: Project }) {
       >
         <Lights bounds={bounds} />
         <Apartment project={project} />
+        <Openings key={project.name} project={project} />
         {showDimensions && <DimensionLabels project={project} />}
         <OrbitCamera bounds={bounds} wallHeight={toMeters(project.ceilingHeight)} />
         <Performance />

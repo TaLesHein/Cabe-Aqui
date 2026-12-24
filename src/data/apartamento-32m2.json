@@ -22,10 +22,10 @@
     { "id": "soleira-as", "a": [1520, 0], "b": [1520, 1450], "thickness": 40 }
   ],
   "openings": [
-    { "id": "entrada", "type": "door", "wall": "norte", "offset": 3445, "width": 850, "height": 2100, "sill": 0 },
-    { "id": "porta-banho", "type": "door", "wall": "cozinha-banho", "offset": 865, "width": 680, "height": 2100, "sill": 0 },
-    { "id": "porta-dorm01", "type": "door", "wall": "sala-dorm01", "offset": 125, "width": 760, "height": 2100, "sill": 0 },
-    { "id": "porta-dorm02", "type": "door", "wall": "dorm02-sala", "offset": 715, "width": 790, "height": 2100, "sill": 0 },
+    { "id": "entrada", "type": "door", "wall": "norte", "offset": 3445, "width": 850, "height": 2100, "sill": 0, "hinge": "end", "opensTo": "right", "entrance": true },
+    { "id": "porta-banho", "type": "door", "wall": "cozinha-banho", "offset": 865, "width": 680, "height": 2100, "sill": 0, "hinge": "end", "opensTo": "left" },
+    { "id": "porta-dorm01", "type": "door", "wall": "sala-dorm01", "offset": 125, "width": 760, "height": 2100, "sill": 0, "hinge": "start", "opensTo": "left" },
+    { "id": "porta-dorm02", "type": "door", "wall": "dorm02-sala", "offset": 715, "width": 790, "height": 2100, "sill": 0, "hinge": "start", "opensTo": "right" },
     { "id": "janela-dorm02", "type": "window", "wall": "sul", "offset": 505, "width": 1200, "height": 1200, "sill": 1000 },
     { "id": "janela-sala", "type": "window", "wall": "sul", "offset": 2685, "width": 1440, "height": 1200, "sill": 1000 },
     { "id": "janela-dorm01", "type": "window", "wall": "dorm01-sul", "offset": 675, "width": 1200, "height": 1200, "sill": 1000 }

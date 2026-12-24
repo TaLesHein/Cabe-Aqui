@@ -9,11 +9,11 @@ export type Bounds = { minX: number; minY: number; maxX: number; maxY: number }
 
 const EPSILON = 1e-6
 
-const add = (p: Point, d: Point, k: number): Point => [p[0] + d[0] * k, p[1] + d[1] * k]
+export const add = (p: Point, d: Point, k: number): Point => [p[0] + d[0] * k, p[1] + d[1] * k]
 const cross = (u: Point, v: Point) => u[0] * v[1] - u[1] * v[0]
 const samePoint = (p: Point, q: Point) => p[0] === q[0] && p[1] === q[1]
 
-function direction(from: Point, to: Point): Point {
+export function direction(from: Point, to: Point): Point {
   const length = Math.hypot(to[0] - from[0], to[1] - from[1])
   return [(to[0] - from[0]) / length, (to[1] - from[1]) / length]
 }
@@ -99,7 +99,7 @@ export function clearBounds(project: Project, point: Point): Bounds {
 
 type Grid = { xs: number[]; ys: number[]; blocked: boolean[][] }
 
-const boundsOf = (points: Point[]): Bounds => {
+export const boundsOf = (points: Point[]): Bounds => {
   const xs = points.map((p) => p[0])
   const ys = points.map((p) => p[1])
   return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }

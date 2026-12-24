@@ -10,6 +10,13 @@ const FAST_FRAME_MS = 15
 const FRAMES_BETWEEN_CHECKS = 40
 const SHADOW_FRAMES_AFTER_CHANGE = 4
 
+let shadowFrames = SHADOW_FRAMES_AFTER_CHANGE
+
+/** Pede uma nova sombra no próximo quadro; quem anima algo, como as portas, chama a cada quadro. */
+export function refreshShadows() {
+  shadowFrames = Math.max(shadowFrames, 1)
+}
+
 /**
  * O que mantém o FPS, igual aos simuladores originais:
  * - a resolução cai quando os quadros atrasam e volta quando sobra folga;
@@ -18,13 +25,13 @@ const SHADOW_FRAMES_AFTER_CHANGE = 4
 export function Performance() {
   const gl = useThree((s) => s.gl)
   const setDpr = useThree((s) => s.setDpr)
-  const frame = useRef({ count: 0, average: 16, ratio: MAX_RATIO, shadows: SHADOW_FRAMES_AFTER_CHANGE })
+  const frame = useRef({ count: 0, average: 16, ratio: MAX_RATIO })
 
   useEffect(() => {
     gl.shadowMap.autoUpdate = false
     setDpr(frame.current.ratio)
     return useViewer.subscribe(() => {
-      frame.current.shadows = SHADOW_FRAMES_AFTER_CHANGE
+      shadowFrames = SHADOW_FRAMES_AFTER_CHANGE
     })
   }, [gl, setDpr])
 
@@ -43,10 +50,10 @@ export function Performance() {
       }
     }
 
-    if (f.count % 10 === 0) f.shadows = Math.max(f.shadows, 1)
-    if (f.shadows > 0) {
+    if (f.count % 10 === 0) refreshShadows()
+    if (shadowFrames > 0) {
       gl.shadowMap.needsUpdate = true
-      f.shadows--
+      shadowFrames--
     }
   })
 

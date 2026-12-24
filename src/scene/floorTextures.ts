@@ -47,3 +47,28 @@ export function woodFloorTexture(color: string): THREE.CanvasTexture {
   texture.anisotropy = 8
   return texture
 }
+
+/** Uma peça de porcelanato com rejunte; repetida, forma o piso frio. */
+export function tileFloorTexture(color: string): THREE.CanvasTexture {
+  const size = 256
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const g = canvas.getContext('2d')!
+  const random = seededRandom(7)
+
+  g.fillStyle = color
+  g.fillRect(0, 0, size, size)
+  for (let i = 0; i < 260; i++) {
+    g.fillStyle = random() > 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.025)'
+    g.fillRect(random() * size, random() * size, 4 + random() * 26, 2 + random() * 6)
+  }
+  g.strokeStyle = 'rgba(70,64,58,.55)'
+  g.lineWidth = 3
+  g.strokeRect(0, 0, size, size)
+
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 8
+  return texture
+}

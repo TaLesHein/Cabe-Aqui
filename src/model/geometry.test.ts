@@ -47,12 +47,20 @@ it('mantém a espessura numa parede diagonal ligada a uma reta', () => {
 })
 
 describe('validação do JSON', () => {
-  const door = { id: 'p1', type: 'door', wall: 'oeste', offset: 0, width: 800, height: 2100, sill: 0 }
+  const door = {
+    id: 'p1', type: 'door', wall: 'oeste', offset: 0, width: 800, height: 2100, sill: 0, hinge: 'start', opensTo: 'left',
+  }
+
+  it('aceita uma porta correta', () => {
+    expect(projectSchema.safeParse({ ...dormitorio, openings: [door] }).success).toBe(true)
+  })
 
   it.each([
     ['medida quebrada', { ...dormitorio, ceilingHeight: 2.6 }],
     ['vão em parede inexistente', { ...dormitorio, openings: [{ ...door, wall: 'x' }] }],
     ['vão maior que a parede', { ...dormitorio, openings: [{ ...door, offset: 3000 }] }],
+    ['porta sem dobradiça', { ...dormitorio, openings: [{ ...door, hinge: undefined }] }],
+    ['vãos sobrepostos', { ...dormitorio, openings: [door, { ...door, id: 'p2', offset: 500 }] }],
     ['parede repetida', { ...dormitorio, walls: [...dormitorio.walls, dormitorio.walls[0]] }],
   ])('recusa %s', (_, data) => {
     expect(projectSchema.safeParse(data).success).toBe(false)

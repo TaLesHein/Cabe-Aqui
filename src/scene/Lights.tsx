@@ -15,6 +15,9 @@ const NIGHT = {
   sun: '#7f9cff', sunIntensity: 0.35, environment: 0.06, exposure: 1.15,
 }
 
+/** Com teto, o sol só entra pelas janelas; isto imita a luz que rebate nas paredes claras. */
+const INDOOR_BOOST = { day: 2.2, night: 8 }
+
 const SHADOW_MAP = isLightDevice ? 1024 : 2048
 
 export function Lights({ bounds }: { bounds: Bounds }) {
@@ -23,6 +26,8 @@ export function Lights({ bounds }: { bounds: Bounds }) {
   const night = useViewer((s) => s.night)
   const shadows = useViewer((s) => s.shadows)
   const light = night ? NIGHT : DAY
+  const hasCeiling = useViewer((s) => s.ceiling)
+  const boost = hasCeiling ? INDOOR_BOOST[night ? 'night' : 'day'] : 1
   const [cx, cz] = centerInMeters(bounds)
 
   const target = useMemo(() => {
@@ -54,7 +59,7 @@ export function Lights({ bounds }: { bounds: Bounds }) {
     <>
       <color attach="background" args={[light.sky]} />
       <fog attach="fog" args={[light.sky, 45, 130]} />
-      <hemisphereLight args={[light.hemiSky, light.hemiGround, light.hemi]} />
+      <hemisphereLight args={[light.hemiSky, light.hemiGround]} intensity={light.hemi * boost} />
       <primitive object={target} />
       <directionalLight
         position={[cx - 5, 11, cz + 9]}
