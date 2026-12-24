@@ -187,3 +187,22 @@ export function measureDimension(project: Project, dimension: Dimension): number
   const between = Math.abs(cross(dir, [second.a[0] - first.a[0], second.a[1] - first.a[1]]))
   return between - first.thickness / 2 - second.thickness / 2
 }
+
+/** Onde desenhar a cota na planta: de face a face, passando pelo cômodo que ela mede. */
+export function dimensionLine(project: Project, dimension: Dimension): [Point, Point] | null {
+  const limits = [...project.walls, ...project.dividers]
+  const [first, second] = dimension.between.map((id) => limits.find((w) => w.id === id))
+  if (!first || !second || measureDimension(project, dimension) === null) return null
+  const vertical = first.a[0] === first.b[0]
+  if (!vertical && first.a[1] !== first.b[1]) return null
+
+  const [across, along] = vertical ? [0, 1] : [1, 0]
+  const low = Math.max(Math.min(first.a[along], first.b[along]), Math.min(second.a[along], second.b[along]))
+  const high = Math.min(Math.max(first.a[along], first.b[along]), Math.max(second.a[along], second.b[along]))
+  const wanted = project.rooms.find((r) => r.id === dimension.room)?.point[along] ?? (low + high) / 2
+  const at = Math.max(low, Math.min(high, wanted))
+  const [near, far] = [first, second].sort((p, q) => p.a[across] - q.a[across])
+  const start = near.a[across] + near.thickness / 2
+  const end = far.a[across] - far.thickness / 2
+  return vertical ? [[start, at], [end, at]] : [[at, start], [at, end]]
+}

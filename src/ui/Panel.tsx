@@ -13,9 +13,17 @@ const TOGGLES: { key: keyof Settings; label: string }[] = [
   { key: 'shadows', label: 'Sombras suaves' },
 ]
 
-type Props = { projects: Project[]; project: Project; onSelect: (project: Project) => void }
+type Props = {
+  /** Apartamentos de exemplo para alternar; vazio quando a planta é da pessoa. */
+  examples: Project[]
+  project: Project
+  onSelect: (project: Project) => void
+  /** Volta à conferência das medidas; só existe para a planta que a pessoa enviou. */
+  onCheck?: () => void
+  onUpload: () => void
+}
 
-export function Panel({ projects, project, onSelect }: Props) {
+export function Panel({ examples, project, onSelect, onCheck, onUpload }: Props) {
   const [open, setOpen] = useState(innerWidth >= 700)
   const viewer = useViewer()
   const problems = useMemo(() => furnitureProblems(project), [project])
@@ -35,12 +43,15 @@ export function Panel({ projects, project, onSelect }: Props) {
 
         <h2>Apartamento</h2>
         <div className="choices">
-          {projects.map((p) => (
+          {examples.map((p) => (
             <button className="btn" key={p.name} aria-pressed={p === project} onClick={() => onSelect(p)}>
               {p.name.replace('Apartamento ', '')}
             </button>
           ))}
+          {onCheck && <button className="btn" onClick={onCheck}>Corrigir medidas</button>}
+          {onCheck && <button className="btn" onClick={onUpload}>Outra planta</button>}
         </div>
+        {!onCheck && <button className="btn primary send" onClick={onUpload}>Enviar a minha planta</button>}
 
         <h2>Câmera</h2>
         <div className="choices">

@@ -87,6 +87,8 @@ const room = z.object({
 const dimension = z.object({
   name: z.string().min(1),
   between: z.tuple([id, id]),
+  /** Cômodo por onde a cota passa; serve para mostrar na planta o lugar que ela mede. */
+  room: id.optional(),
   value: positiveMm,
   source: z.enum(['ai', 'user']),
   confirmed: z.boolean(),
@@ -146,6 +148,9 @@ export const projectSchema = z
     project.dimensions.forEach((d, i) => {
       for (const wallId of d.between) {
         if (!ids.has(wallId)) fail(['dimensions', i, 'between'], `Parede inexistente: ${wallId}`)
+      }
+      if (d.room && !project.rooms.some((r) => r.id === d.room)) {
+        fail(['dimensions', i, 'room'], `Cômodo inexistente: ${d.room}`)
       }
     })
   })
