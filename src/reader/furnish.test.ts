@@ -82,6 +82,11 @@ describe('móveis lidos da planta', () => {
     expect(furnitureProblems(settled.project).filter((p) => p.message.includes('mesmo lugar'))).toEqual([])
   })
 
+  it('não vira o fogão do canto para a bancada ao lado', async () => {
+    const r = await read([12, 60, 60, 640, 650], [10, 660, 60, 2000, 650], [11, 1200, 200, 1500, 450])
+    expect(placePieces(r).find((f) => f.type === 'stove')?.wall).toBe('cima')
+  })
+
   it('vira a cadeira para a mesa', async () => {
     const r = await read([5, 1500, 1000, 2500, 1800], [6, 1050, 1200, 1480, 1630], [6, 2520, 1200, 2950, 1630])
     const chairs = placePieces(r).filter((f) => f.type === 'chair')
@@ -122,6 +127,21 @@ describe('móveis lidos da planta', () => {
   it('troca o banco comprido por uma cadeira para cada pessoa', async () => {
     const r = await read([5, 1200, 1000, 3000, 1800], [6, 1300, 1820, 2900, 2220])
     expect(r.pieces!.filter((p) => p.kind === 'chair').length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('desfaz as trocas que o cômodo denuncia', () => {
+    const inRoom = (type: 'bathroom' | 'living', kind: 'chair' | 'shower', [x0, y0, x1, y1]: number[]) => placePieces({
+      project: { ...project, rooms: [{ ...project.rooms[0], type }] },
+      anchors: reading.anchors,
+      pieces: [{ kind, corners: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => [x / 4000, y / 3000]) as never }],
+    }).map((f) => f.type)
+    expect(inRoom('bathroom', 'chair', [1000, 60, 1400, 660])).toEqual(['toilet'])
+    expect(inRoom('living', 'shower', [1400, 1000, 2700, 1800])).toEqual(['dining-table'])
+  })
+
+  it('não toma por cama uma mancha curta, nem por TV o trilho da janela', async () => {
+    const r = await read([1, 1300, 100, 2200, 1300], [2, 1300, 100, 2200, 450], [8, 3860, 1000, 3950, 2000])
+    expect(placePieces(r)).toEqual([])
   })
 
   it('não inventa móvel com mancha pequena', async () => {

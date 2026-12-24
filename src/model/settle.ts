@@ -16,6 +16,8 @@ const ORDER: Furniture['type'][] = [
 ]
 /** Só com estas não há cômodo mobiliado: melhor começar pela arrumação do site. */
 const EXTRAS: Furniture['type'][] = ['chair', 'rug', 'nightstand', 'mirror', 'tv']
+/** O que não pode faltar em cada cômodo. Sem isso, a leitura não o viu direito, e vale começar por um completo. */
+const ESSENTIAL: Partial<Record<Room['type'], Furniture['type'][]>> = { bathroom: ['toilet'], bedroom: ['bed', 'desk', 'sofa'] }
 const SHIFTS = [0, 40, 80, 120, 170, 220, 280, 340]
 const SHRINKS = [1, 0.94, 0.88, 0.8]
 
@@ -74,8 +76,7 @@ export function layoutsOf(project: Project): RoomLayouts[] {
     const mine = all.filter((p) => roomOf(centerOf(p.footprint)) === room)
     const others = all.filter((p) => !mine.includes(p))
     const fromSite = arranged.find((r) => r.room === room.id)?.layouts ?? []
-    // Banheiro sem vaso é porque a leitura não o viu: melhor mostrar primeiro um completo.
-    const isMain = mine.some((p) => (room.type === 'bathroom' ? p.item.type === 'toilet' : !EXTRAS.includes(p.item.type)))
+    const isMain = mine.some((p) => ESSENTIAL[room.type]?.includes(p.item.type) ?? !EXTRAS.includes(p.item.type))
     const fromPlan: Layout = {
       furniture: mine.map((p) => p.item), leftOut: settled.leftOut.filter((name) => owner.get(name) === room),
     }

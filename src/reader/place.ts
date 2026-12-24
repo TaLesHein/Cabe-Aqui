@@ -17,6 +17,8 @@ const TOUCHING = 180
 /** Lados quase iguais não dizem para onde a peça está virada. */
 const SQUARE = 1.25
 const DOUBLE_BED = 1150
+/** Peças a menos disto uma da outra estão em fila, lado a lado. */
+const IN_A_ROW = 250
 const OUTWARD: Record<Side, Point> = { 0: [0, -1], 1: [1, 0], 2: [0, 1], 3: [-1, 0] }
 const SIDES: Side[] = [0, 1, 2, 3]
 const opposite = (s: Side) => ((s + 2) % 4) as Side
@@ -99,6 +101,9 @@ function backOf(seen: Seen, all: Seen[], walls: Straight[], footprints: Point[][
     if (table) return opposite(sideToward(box, nearestPoint(table.box, centerOf(box))))
   }
   const tv = kind === 'sofa' ? nearest(['tv'], 5000) : undefined
+  // Fogão e geladeira ficam em fila com a bancada: ninguém os usa de frente para o vizinho.
+  const isBlocked = (side: Side) => all.some((s) => s !== seen && s.kind !== 'rug' && s.kind !== 'chair' &&
+    gapBetween(s.box, box) < IN_A_ROW && sideToward(box, nearestPoint(s.box, centerOf(box))) === side)
   const isDeep = kind === 'bed' || kind === 'toilet'
   const score = (side: Side) => {
     const [width, depth] = sizeFrom(box, side)
@@ -106,7 +111,7 @@ function backOf(seen: Seen, all: Seen[], walls: Straight[], footprints: Point[][
     const ratio = isDeep ? width / depth : depth / width
     const free = clearDistance(centerOf(box), OUTWARD[opposite(side)], footprints)
     const facesTv = tv ? (sideToward(box, centerOf(tv.box)) === opposite(side) ? -1500 : 0) : 0
-    return Math.max(0, gap - TOUCHING) + (ratio > SQUARE ? 600 * ratio : 0) - Math.min(free, 2000) / 10 + facesTv
+    return Math.max(0, gap - TOUCHING) + (ratio > SQUARE ? 600 * ratio : 0) + (isBlocked(opposite(side)) ? 1500 : 0) - Math.min(free, 2000) / 10 + facesTv
   }
   return SIDES.map((side) => ({ side, cost: score(side) })).sort((p, q) => p.cost - q.cost)[0].side
 }
@@ -136,8 +141,8 @@ function shapeOf(seen: Seen, back: Side, all: Seen[], room: Room): Shape {
     case 'shower': return { type: 'shower', name: 'Box', width: [700, 2200], depth: [700, 1300], height: 1900 }
     case 'table': {
       const chairs = count('chair', 250)
-      if (chairs === 0 && count('sofa', 1500) > 0 && Math.max(width, depth) < 1300) {
-        return { type: 'dining-table', name: 'Mesa de centro', width: [400, 1300], depth: [350, 900], height: 380 }
+      if (chairs === 0 && count('sofa', 1500) > 0 && Math.max(width, depth) < 1100) {
+        return { type: 'dining-table', name: 'Mesa de centro', width: [400, 1100], depth: [350, 900], height: 380 }
       }
       return chairs < 2 && Math.min(width, depth) < 700
         ? { type: 'desk', name: 'Escrivaninha', width: [700, 2400], depth: [400, 700], height: 750 }
@@ -192,22 +197,43 @@ function splitCounters(all: Seen[]): Seen[] {
   })
 }
 
+/** Nem o folheto mais apertado desenha uma cama mais curta que isto. */
+const SHORTEST_BED = 1450
+/** Abaixo disto, o que parecia um box na sala nem mesa é. */
+const LEAST_TABLE = 600
+
+/** Trocas que o cômodo denuncia: visto de cima, o vaso parece uma cadeira, e um tampo de vidro, um box. */
+function rename(seen: Seen, room: Room | undefined): Seen[] {
+  const [short, long] = [seen.box.x1 - seen.box.x0, seen.box.y1 - seen.box.y0].sort((p, q) => p - q)
+  if (seen.kind === 'bed' && long < SHORTEST_BED) return []
+  if (seen.kind === 'chair' && room?.type === 'bathroom') return [{ ...seen, kind: 'toilet' }]
+  if (seen.kind === 'shower' && (room?.type === 'living' || room?.type === 'kitchen') && short >= LEAST_TABLE) return [{ ...seen, kind: 'table' }]
+  return [seen]
+}
+
+/** Uma tira fina em cima da janela é o trilho ou a cortina dela, e não uma TV. */
+const isRail = (project: Project, { type, wall, offset, width }: Furniture) => type === 'tv' &&
+  project.openings.some((o) => o.type === 'window' && o.wall === wall && o.offset < offset + width && offset < o.offset + o.width)
+
 /** Os móveis lidos, cada um preso à parede de trás. Ainda sem conferir se um esbarra no outro. */
 export function placePieces(reading: Reading): Furniture[] {
   const { project } = reading
-  const all = splitCounters(piecesOnPlan(reading))
+  const areas = project.rooms.map((room) => ({ room, area: freeArea(project, room.point) ?? [] }))
+  const roomAt = (at: Point): Room | undefined => {
+    const distance = ({ point }: Room) => Math.hypot(point[0] - at[0], point[1] - at[1])
+    return areas.filter(({ area }) => covers(area, at)).map((a) => a.room).sort((p, q) => distance(p) - distance(q))[0]
+  }
+  const all = splitCounters(piecesOnPlan(reading).flatMap((s) => rename(s, roomAt(centerOf(s.box)))))
   const walls = straightWalls(project)
   const footprints = [...project.walls, ...project.dividers].map((w) => wallFootprint(w, project.walls))
   const sizeOf = ({ box: b }: Seen) => (b.x1 - b.x0) * (b.y1 - b.y0)
   // De cima, geladeira e lavadora são dois quadrados claros. A maior é a geladeira.
   const fridge = all.filter((s) => s.kind === 'fridge').sort((p, q) => sizeOf(q) - sizeOf(p))[0]
-  const areas = project.rooms.map((room) => ({ room, area: freeArea(project, room.point) ?? [] }))
   const names = new Map<string, number>()
 
   return all.flatMap((seen, i): Furniture[] => {
     const at = centerOf(seen.box)
-    const distance = ({ point }: Room) => Math.hypot(point[0] - at[0], point[1] - at[1])
-    const room = areas.filter(({ area }) => covers(area, at)).map((a) => a.room).sort((p, q) => distance(p) - distance(q))[0]
+    const room = roomAt(at)
     if (!room || OUT_OF_PLACE[room.type]?.includes(seen.kind) || (seen.kind === 'fridge' && seen !== fridge)) return []
     const back = backOf(seen, all, walls, footprints)
     const behind = wallBehind(walls, seen.box, back)
@@ -230,16 +256,18 @@ export function placePieces(reading: Reading): Furniture[] {
     const offset = (forward ? middle - wall.a[axis] : wall.a[axis] - middle) - width / 2
     const [ox, oy] = OUTWARD[opposite(back)]
     const [ax, ay] = [Math.sign(wall.b[0] - wall.a[0]), Math.sign(wall.b[1] - wall.a[1])]
-    const number = (names.get(name) ?? 0) + 1
-    names.set(name, number)
-    return [{
-      id: `lido-${i + 1}`, type, name: number > 1 ? `${name} ${number}` : name, wall: wall.id,
+    const item: Furniture = {
+      id: `lido-${i + 1}`, type, name, wall: wall.id,
       side: ox === ay && oy === -ax ? 'left' : 'right',
       offset: Math.round(offset),
       distance: gap < TOUCHING && type !== 'chair' && type !== 'rug' ? 0 : Math.max(0, Math.round(gap)),
       elevation, facing: 'away', width, depth, height,
       ...(type === 'shower' && glassSide(walls, seen.box, back)),
-    }]
+    }
+    if (isRail(project, item)) return []
+    const number = (names.get(name) ?? 0) + 1
+    names.set(name, number)
+    return [number > 1 ? { ...item, name: `${name} ${number}` } : item]
   })
 }
 

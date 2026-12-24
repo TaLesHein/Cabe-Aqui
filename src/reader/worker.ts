@@ -27,7 +27,7 @@ addEventListener('message', async ({ data: image }: MessageEvent<Pixels>) => {
     answer({ step: 'Procurando paredes, portas e janelas' })
     const model = await openModel(new Uint8Array(files[0]), files[1])
     const mask = await model(image)
-    // Uma IA por vez na memória: um celular simples pode não aguentar as duas.
+    // Esta já fez o trabalho dela: devolve a memória antes de abrir a outra.
     await model.close()
     answer({ step: 'Montando a planta' })
     const reading = trace(mask)
