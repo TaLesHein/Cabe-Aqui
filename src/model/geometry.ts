@@ -65,7 +65,7 @@ export function projectBounds(project: Project): Bounds {
 }
 
 /** Distância livre de `from`, na direção `dir`, até a primeira face de parede. */
-function clearDistance(from: Point, dir: Point, footprints: Point[][]): number {
+export function clearDistance(from: Point, dir: Point, footprints: Point[][]): number {
   let nearest = Infinity
   for (const polygon of footprints) {
     polygon.forEach((p, i) => {

@@ -50,6 +50,7 @@ button { font: inherit; color: inherit; }
 }
 .btn[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #2a1d12; font-weight: 600; }
 .choices { display: flex; gap: 8px; }
+.rooms { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .btn:hover:not([aria-pressed='true']) { background: rgba(255, 255, 255, 0.14); }
 
 .toggle {
@@ -79,6 +80,19 @@ button { font: inherit; color: inherit; }
   background: rgba(18, 17, 21, 0.72); border: 1px solid var(--line); border-radius: 999px;
   color: #e8e2da; font-size: 12.5px; backdrop-filter: blur(6px); pointer-events: none;
 }
+.joystick {
+  position: fixed; z-index: 14; display: none; width: 128px; height: 128px; touch-action: none;
+  left: max(18px, env(safe-area-inset-left)); bottom: calc(70px + env(safe-area-inset-bottom));
+  background: rgba(40, 38, 44, 0.28); border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%; backdrop-filter: blur(4px);
+}
+.joystick i {
+  position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px;
+  background: rgba(240, 168, 112, 0.85); border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 50%; pointer-events: none;
+}
+@media (pointer: coarse) { .joystick { display: block; } }
+
 .hud b { color: var(--accent); }
 .hud .touch { display: none; }
 @media (pointer: coarse) {

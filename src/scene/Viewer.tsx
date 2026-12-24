@@ -5,15 +5,15 @@ import { projectBounds } from '../model/geometry'
 import type { Project } from '../model/schema'
 import { useViewer } from '../store'
 import { Apartment } from './Apartment'
+import { CameraRig } from './CameraRig'
 import { DimensionLabels } from './DimensionLabels'
 import { Lights } from './Lights'
 import { Openings } from './Openings'
-import { OrbitCamera } from './OrbitCamera'
 import { Performance } from './Performance'
-import { isLightDevice, toMeters } from './units'
+import { isLightDevice } from './units'
 
 export function Viewer({ project }: { project: Project }) {
-  const showDimensions = useViewer((s) => s.dimensions)
+  const showDimensions = useViewer((s) => s.dimensions && s.mode === 'orbit')
   const bounds = useMemo(() => projectBounds(project), [project])
 
   return (
@@ -21,14 +21,14 @@ export function Viewer({ project }: { project: Project }) {
       <Canvas
         shadows={{ type: isLightDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap }}
         gl={{ antialias: !isLightDevice, powerPreference: 'high-performance' }}
-        camera={{ fov: 45, near: 0.1, far: 300 }}
+        camera={{ fov: 45, near: 0.05, far: 300 }}
         dpr={1}
       >
         <Lights bounds={bounds} />
         <Apartment project={project} />
         <Openings key={project.name} project={project} />
         {showDimensions && <DimensionLabels project={project} />}
-        <OrbitCamera bounds={bounds} wallHeight={toMeters(project.ceilingHeight)} />
+        <CameraRig project={project} />
         <Performance />
       </Canvas>
     </div>

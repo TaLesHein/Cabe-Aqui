@@ -1,0 +1,243 @@
+import { useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { obstacles, roomAreas, roomAt, step, viewpoint } from '../model/collision'
+import { projectBounds } from '../model/geometry'
+import type { Point, Project } from '../model/schema'
+import { useViewer } from '../store'
+import { walkInput } from '../walkInput'
+import { overviewFor } from './overview'
+import { toMeters } from './units'
+
+// Valores dos simuladores originais.
+const TRANSITION_SECONDS = 1.3
+const WALK_FOV = 72
+const EYE_HEIGHT = 1.62
+const WALK_SPEED = 1.5
+const RUN_FACTOR = 1.9
+const JOYSTICK_RUN = 0.97
+const SMOOTHING = 9
+const TURN_SPEED = 1.9
+const LOOK_SPEED = 0.0042
+const MAX_PITCH = 1.25
+const BOB_HEIGHT = 0.012
+const BOB_RATE = 5.5
+const DEAD_ZONE = 0.05
+
+const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
+
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
+const lookRotation = (yaw: number, pitch: number) =>
+  new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'))
+
+type Pose = { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number }
+type Transition = { time: number; from: Pose; to: Pose; arrive: () => void }
+
+/**
+ * Dona da câmera nos dois modos. Um componente só evita que órbita e caminhar
+ * disputem a câmera durante a transição entre eles.
+ */
+export function CameraRig({ project }: { project: Project }) {
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
+  const canvas = useThree((s) => s.gl.domElement)
+  const portrait = useThree((s) => s.size.width < s.size.height)
+  const getState = useThree((s) => s.get)
+  const cameraRequest = useViewer((s) => s.cameraRequest)
+  const doors = useViewer((s) => s.doors)
+
+  const controls = useRef<OrbitControls | null>(null)
+  const transition = useRef<Transition | null>(null)
+  const handledRequest = useRef(cameraRequest)
+  /** Posição em milímetros, como no modelo; velocidade em metros por segundo. */
+  const walker = useRef({ active: false, position: [0, 0] as Point, yaw: 0, pitch: 0, vx: 0, vz: 0, bob: 0 })
+
+  // O tamanho da tela é lido sem assinatura, só ao virar o aparelho: a barra do
+  // navegador do celular muda a altura toda hora e não pode reenquadrar a cena.
+  const overview = useMemo(() => {
+    void portrait
+    const { width, height } = getState().size
+    return overviewFor(projectBounds(project), toMeters(project.ceilingHeight), width, height)
+  }, [project, portrait, getState])
+  const walls = useMemo(() => obstacles(project, doors), [project, doors])
+  const areas = useMemo(() => roomAreas(project), [project])
+
+  useEffect(() => {
+    const orbit = new OrbitControls(camera, canvas)
+    orbit.enableDamping = true
+    orbit.dampingFactor = 0.07
+    orbit.minDistance = 1.5
+    orbit.maxDistance = 24
+    orbit.maxPolarAngle = Math.PI / 2 - 0.03
+    orbit.screenSpacePanning = true
+    controls.current = orbit
+    return () => {
+      controls.current = null
+      orbit.dispose()
+    }
+  }, [camera, canvas])
+
+  // Enquadra ao abrir, ao trocar de projeto e ao virar o celular. Caminhando, a câmera fica onde está.
+  useEffect(() => {
+    if (useViewer.getState().mode === 'walk') return
+    transition.current = null
+    walker.current.active = false
+    camera.fov = overview.fov
+    camera.updateProjectionMatrix()
+    camera.position.copy(overview.position)
+    if (controls.current) {
+      controls.current.enabled = true
+      controls.current.target.copy(overview.target)
+      controls.current.update()
+    }
+  }, [camera, overview])
+
+  // Atende os pedidos de "Visão geral", "Caminhar" e dos atalhos de cômodo.
+  useEffect(() => {
+    if (!controls.current || handledRequest.current === cameraRequest) return
+    handledRequest.current = cameraRequest
+    controls.current.enabled = false
+    const w = walker.current
+    w.active = false
+    walkInput.clear()
+    const from = { position: camera.position.clone(), quaternion: camera.quaternion.clone(), fov: camera.fov }
+
+    const { mode, startRoom, set } = useViewer.getState()
+    if (mode === 'orbit') {
+      const arrive = () => {
+        if (!controls.current) return
+        controls.current.target.copy(overview.target)
+        controls.current.enabled = true
+      }
+      transition.current = { time: 0, from, to: overview, arrive }
+      return
+    }
+
+    const room =
+      project.rooms.find((r) => r.id === startRoom) ??
+      project.rooms.find((r) => r.type === 'living') ??
+      project.rooms[0]
+    const { position, look } = viewpoint(project, room)
+    Object.assign(w, { position, yaw: Math.atan2(-look[0], -look[1]), pitch: -0.1, vx: 0, vz: 0, bob: 0 })
+    transition.current = {
+      time: 0,
+      from,
+      to: {
+        position: new THREE.Vector3(toMeters(position[0]), EYE_HEIGHT, toMeters(position[1])),
+        quaternion: lookRotation(w.yaw, w.pitch),
+        fov: WALK_FOV,
+      },
+      arrive: () => {
+        w.active = true
+        set({ ceiling: true })
+      },
+    }
+  }, [camera, cameraRequest, overview, project])
+
+  useEffect(() => {
+    // Só um dedo comanda o olhar; o outro pode estar no joystick.
+    let look: { id: number; x: number; y: number } | null = null
+    const onDown = (e: PointerEvent) => {
+      if (look || !walker.current.active) return
+      look = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      canvas.setPointerCapture(e.pointerId)
+    }
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== look?.id || !walker.current.active) return
+      const w = walker.current
+      w.yaw -= (e.clientX - look.x) * LOOK_SPEED
+      w.pitch = THREE.MathUtils.clamp(w.pitch - (e.clientY - look.y) * LOOK_SPEED, -MAX_PITCH, MAX_PITCH)
+      look.x = e.clientX
+      look.y = e.clientY
+    }
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId === look?.id) look = null
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || !MOVE_KEYS.includes(e.code)) return
+      walkInput.keys.add(e.code)
+      if (walker.current.active && e.code.startsWith('Arrow')) e.preventDefault()
+    }
+    const onKeyUp = (e: KeyboardEvent) => walkInput.keys.delete(e.code)
+    const onBlur = () => walkInput.clear()
+
+    canvas.addEventListener('pointerdown', onDown)
+    canvas.addEventListener('pointermove', onMove)
+    canvas.addEventListener('pointerup', onUp)
+    canvas.addEventListener('pointercancel', onUp)
+    addEventListener('keydown', onKeyDown)
+    addEventListener('keyup', onKeyUp)
+    addEventListener('blur', onBlur)
+    return () => {
+      canvas.removeEventListener('pointerdown', onDown)
+      canvas.removeEventListener('pointermove', onMove)
+      canvas.removeEventListener('pointerup', onUp)
+      canvas.removeEventListener('pointercancel', onUp)
+      removeEventListener('keydown', onKeyDown)
+      removeEventListener('keyup', onKeyUp)
+      removeEventListener('blur', onBlur)
+    }
+  }, [canvas])
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05)
+    const move = transition.current
+    if (move) {
+      move.time += dt / TRANSITION_SECONDS
+      const k = easeInOut(Math.min(move.time, 1))
+      camera.position.lerpVectors(move.from.position, move.to.position, k)
+      camera.quaternion.slerpQuaternions(move.from.quaternion, move.to.quaternion, k)
+      camera.fov = THREE.MathUtils.lerp(move.from.fov, move.to.fov, k)
+      camera.updateProjectionMatrix()
+      if (move.time >= 1) {
+        transition.current = null
+        move.arrive()
+      }
+    } else if (walker.current.active) {
+      walk(dt)
+    } else {
+      controls.current?.update()
+    }
+  })
+
+  function walk(dt: number) {
+    const w = walker.current
+    const { keys, joystick } = walkInput
+    const pressed = (...codes: string[]) => (codes.some((c) => keys.has(c)) ? 1 : 0)
+
+    w.yaw += (pressed('ArrowLeft', 'KeyQ') - pressed('ArrowRight', 'KeyE')) * TURN_SPEED * dt
+    const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown') - joystick.y
+    const sideways = pressed('KeyD') - pressed('KeyA') + joystick.x
+    const running = pressed('ShiftLeft', 'ShiftRight') || Math.hypot(joystick.x, joystick.y) > JOYSTICK_RUN
+    const speed = WALK_SPEED * (running ? RUN_FACTOR : 1)
+
+    let targetX = 0
+    let targetZ = 0
+    if (Math.abs(forward) > DEAD_ZONE || Math.abs(sideways) > DEAD_ZONE) {
+      // Na diagonal, a soma não pode passar da velocidade normal.
+      const length = Math.max(1, Math.hypot(forward, sideways))
+      targetX = ((-Math.sin(w.yaw) * forward + Math.cos(w.yaw) * sideways) / length) * speed
+      targetZ = ((-Math.cos(w.yaw) * forward - Math.sin(w.yaw) * sideways) / length) * speed
+    }
+    const k = 1 - Math.exp(-SMOOTHING * dt)
+    w.vx += (targetX - w.vx) * k
+    w.vz += (targetZ - w.vz) * k
+
+    const before = w.position
+    w.position = step(before, [w.vx * dt * 1000, w.vz * dt * 1000], walls)
+    // O balanço segue o que a pessoa andou de fato: encostada na parede, a câmera não treme.
+    const walked = toMeters(Math.hypot(w.position[0] - before[0], w.position[1] - before[1]))
+    w.bob += walked * BOB_RATE
+    const bob = Math.sin(w.bob) * BOB_HEIGHT * Math.min(walked / dt / WALK_SPEED, 1.6)
+
+    camera.position.set(toMeters(w.position[0]), EYE_HEIGHT + bob, toMeters(w.position[1]))
+    camera.quaternion.copy(lookRotation(w.yaw, w.pitch))
+
+    const { roomName, setRoomName } = useViewer.getState()
+    const name = roomAt(areas, w.position)?.name ?? null
+    if (name && name !== roomName) setRoomName(name)
+  }
+
+  return null
+}

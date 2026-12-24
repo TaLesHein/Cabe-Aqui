@@ -4,6 +4,8 @@ import apartamento38 from './data/apartamento-38m2.json'
 import { projectSchema, type Project } from './model/schema'
 import { Viewer } from './scene/Viewer'
 import { useViewer } from './store'
+import { Hud } from './ui/Hud'
+import { Joystick } from './ui/Joystick'
 import { Panel } from './ui/Panel'
 
 const projects = [apartamento32, apartamento38].map((data) => projectSchema.parse(data))
@@ -22,11 +24,8 @@ export function App() {
     <>
       <Viewer project={project} />
       <Panel projects={projects} project={project} onSelect={select} />
-      <div className="hud">
-        <b>Órbita</b>
-        <span className="mouse"> · arraste = girar · scroll = zoom · botão direito = mover</span>
-        <span className="touch"> · 1 dedo = girar · 2 dedos = zoom/mover</span>
-      </div>
+      <Joystick />
+      <Hud />
     </>
   )
 }

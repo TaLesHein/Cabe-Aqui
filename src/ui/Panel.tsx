@@ -17,8 +17,8 @@ export function Panel({ projects, project, onSelect }: Props) {
   const [open, setOpen] = useState(innerWidth >= 700)
   const viewer = useViewer()
 
-  const showOverview = () => {
-    viewer.goToOverview()
+  const moveCamera = (go: () => void) => {
+    go()
     if (innerWidth < 700) setOpen(false)
   }
 
@@ -40,9 +40,25 @@ export function Panel({ projects, project, onSelect }: Props) {
         </div>
 
         <h2>Câmera</h2>
-        <button className="btn" onClick={showOverview}>
-          Visão geral
-        </button>
+        <div className="choices">
+          <button className="btn" aria-pressed={viewer.mode === 'orbit'} onClick={() => moveCamera(viewer.goToOverview)}>
+            Visão geral
+          </button>
+          <button
+            className="btn"
+            aria-pressed={viewer.mode === 'walk'}
+            onClick={() => moveCamera(() => viewer.walkTo(null))}
+          >
+            Caminhar
+          </button>
+        </div>
+        <div className="rooms">
+          {project.rooms.map((room) => (
+            <button className="btn" key={room.id} onClick={() => moveCamera(() => viewer.walkTo(room.id))}>
+              {room.name}
+            </button>
+          ))}
+        </div>
 
         <h2>Ambiente</h2>
         {TOGGLES.map(({ key, label }) => (
