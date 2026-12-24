@@ -8,7 +8,7 @@ import { useAutosave } from './storage/useAutosave'
 import { hasWork, type Work } from './storage/work'
 import { useViewer } from './store'
 import { ApartmentView } from './ui/ApartmentView'
-import { blankDraft, CheckScreen, newDraft, type Draft } from './ui/CheckScreen'
+import { blankDraft, CheckScreen, readDraft, type Draft } from './ui/CheckScreen'
 import { UploadScreen } from './ui/UploadScreen'
 import { downloadVisit } from './visit/file'
 
@@ -128,7 +128,7 @@ export function App() {
         setScreen({ name: 'check' })
       }}
       onRead={(image, reading) => {
-        setDraft(newDraft(image, reading))
+        setDraft(readDraft(image, reading))
         setScreen({ name: 'check' })
       }}
     />

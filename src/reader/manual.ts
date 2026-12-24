@@ -12,7 +12,13 @@ export type Line = [Point, Point]
  * para foto tirada de lado, em que um risco não corrige a perspectiva. Medidas em mm; null antes de digitar.
  */
 export type Reference =
-  | { kind: 'line'; line: Line | null; length: number | null }
+  | {
+      kind: 'line'
+      line: Line | null
+      length: number | null
+      /** A IA já descobriu a inclinação da foto: o risco só dá o tamanho. */
+      fitted?: boolean
+    }
   | { kind: 'corners'; width: number | null; depth: number | null }
 
 /** Tamanho provisório da referência, até a pessoa digitar o verdadeiro. */
@@ -51,12 +57,26 @@ export function straightLine(image: Size, line: Line): Line {
   return dx <= dy * limit ? [a, [a[0], b[1]]] : line
 }
 
+/** Comprimento do risco na planta. Quase paralelo às paredes, conta só o que andou ao longo delas: a cota é assim. */
+function lengthOnPlan(anchors: Reading['anchors'], line: Line): number | null {
+  const toPlan = unprojection(anchors.map((a) => a.plan), anchors.map((a) => a.image))
+  if (!toPlan) return null
+  const [a, b] = line.map(toPlan)
+  const [dx, dy] = [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])]
+  return Math.min(dx, dy) <= Math.max(dx, dy) * Math.tan((STRAIGHT * Math.PI) / 180) ? Math.max(dx, dy) : Math.hypot(dx, dy)
+}
+
 /** Aplica a referência à leitura. O que já foi desenhado continua no mesmo lugar da foto e muda de tamanho real. */
 export function applyReference(reading: Reading, reference: Reference, image: Size): Reading {
   let anchors: Reading['anchors']
   if (reference.kind === 'line') {
     if (!reference.line || reference.length === null) return reading
-    anchors = frontal(image, reference.length / lineLength(image, reference.line))
+    if (reference.fitted) {
+      const drawn = lengthOnPlan(reading.anchors, reference.line)
+      if (!drawn) return reading
+      const scale = reference.length / drawn
+      anchors = reading.anchors.map((a) => ({ ...a, plan: [a.plan[0] * scale, a.plan[1] * scale] as Point }))
+    } else anchors = frontal(image, reference.length / lineLength(image, reference.line))
   } else {
     const plan = rectangle(reference.width ?? REFERENCE_SIZE, reference.depth ?? REFERENCE_SIZE)
     anchors = anchorsOf(plan, reading.anchors.map((a) => a.image))

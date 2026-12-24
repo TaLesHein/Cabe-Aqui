@@ -1,6 +1,6 @@
 # Cabe Aqui
 
-Envie a imagem da planta do seu apartamento, risque as paredes por cima e veja tudo em 3D, com móveis planejados em tamanho real. O site mostra o que cabe, o que fica apertado e o que não cabe.
+Envie a imagem da planta do seu apartamento, deixe a IA achar as paredes e veja tudo em 3D, com móveis planejados em tamanho real. O site mostra o que cabe, o que fica apertado e o que não cabe.
 
 **[Abrir o site](https://taleshein.github.io/Cabe-Aqui/)** · funciona no computador e no celular, sem cadastro. Para ver o 3D na hora, abra um dos exemplos prontos.
 
@@ -8,8 +8,8 @@ Envie a imagem da planta do seu apartamento, risque as paredes por cima e veja t
 
 ## Como funciona
 
-1. **Escala:** você risca uma medida escrita na planta, como 3,92 m, e digita o número. As outras saem dela.
-2. **Desenho:** risca paredes e janelas e toca onde ficam as portas e os cômodos.
+1. **Leitura:** uma IA acha paredes, portas e janelas na foto. Ela roda no seu aparelho. Quem preferir desenha tudo à mão.
+2. **Conferência:** você risca uma medida escrita na planta, como 3,92 m, digita o número, e as outras saem dela. Depois corrige o que a IA errou.
 3. **3D:** o site endireita o que saiu torto, escolhe e posiciona os móveis e monta o apartamento.
 4. **Visita:** dá para girar, caminhar por dentro, abrir portas, trocar a arrumação de cada cômodo e baixar tudo num arquivo HTML que abre sem internet.
 
@@ -29,7 +29,11 @@ A imagem da planta não sai do aparelho: não há servidor, e o projeto fica gua
 
 **Endireitar olhando a planta inteira.** Corrigir uma parede por vez abre buracos nas quinas. O site alinha paredes que deveriam estar na mesma linha, fecha as quinas e desiste do ajuste se ele estragar um cômodo ou uma porta. Medida digitada vale mais que o traço.
 
-**Perspectiva da foto.** Uma planta fotografada de lado é corrigida com uma homografia, calculada a partir dos quatro cantos de um cômodo.
+**Uma IA treinada do zero, só para ler plantas.** É uma rede pequena (U-Net, 3,4 milhões de parâmetros, 7 MB), treinada numa placa de vídeo comum com plantas inventadas por um gerador próprio, sem usar plantas de terceiros. Ela roda no navegador, sem servidor nem custo por uso. O código do treino está em `ia/`.
+
+**A IA só enxerga; quem monta é a geometria.** A rede pinta cada ponto da foto como parede, porta, janela ou fundo. Transformar essa pintura em paredes retas, fechar quinas e descartar manchas soltas é código comum, com testes.
+
+**Perspectiva da foto.** Numa foto torta, paredes paralelas se encontram num ponto distante. A direção delas revela a inclinação da folha, e uma homografia corrige. No desenho à mão, a pessoa marca os quatro cantos de um cômodo.
 
 **Fluidez antes de nitidez.** A resolução do 3D cai quando os quadros atrasam e volta quando sobra folga. As sombras não são recalculadas em todo quadro.
 
@@ -37,7 +41,7 @@ A imagem da planta não sai do aparelho: não há servidor, e o projeto fica gua
 
 ## Tecnologias
 
-TypeScript, React, Three.js com React Three Fiber, Zustand, Zod, Vite e Vitest. O GitHub Actions roda os testes a cada push na `main` e só publica se passarem.
+TypeScript, React, Three.js com React Three Fiber, Zustand, Zod, Vite e Vitest. A IA foi treinada em Python com PyTorch e roda no navegador com ONNX Runtime Web. O GitHub Actions roda os testes a cada push na `main` e só publica se passarem.
 
 ## Rodar no seu computador
 
@@ -60,14 +64,15 @@ npm run dev
 src/model     medidas, geometria, arrumação dos móveis e ajuste das paredes
 src/scene     a cena 3D, a câmera e a caminhada
 src/ui        as telas: envio, desenho e painel
-src/reader    a imagem da planta e a escala
+src/reader    a imagem da planta, a leitura por IA e a escala
 src/storage   o projeto guardado no navegador
 src/visit     o arquivo HTML que a pessoa baixa
+ia            o gerador de plantas e o treino da IA, em Python
 ```
 
 ## Limites
 
-- **O desenho ainda é manual.** A leitura automática da planta por IA é a próxima etapa.
+- **A IA erra, e por isso existe a conferência.** Ela não lê textos: o tipo de cada cômodo é um palpite, e a escala vem da medida que a pessoa digita. Paredes inclinadas são desenhadas à mão.
 - Os móveis são modelos padrão, com medidas reais, e não de uma marca. A pessoa troca a arrumação do cômodo, mas não arrasta peça por peça.
 - Um projeto por vez, guardado só no navegador em que foi feito.
 - É um estudo de espaço. Antes de comprar ou mandar fazer um móvel, meça o lugar.

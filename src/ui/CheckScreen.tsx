@@ -20,7 +20,7 @@ type Snapshot = Pick<Draft, 'reading' | 'reference'>
 export type Draft = {
   image: PlanImage
   reading: Reading
-  /** Só existe quando a pessoa desenha a planta; numa leitura, a escala já vem pronta. */
+  /** De onde vem a escala. Null só em projetos guardados por versões antigas do site. */
   reference: Reference | null
   /** Texto digitado em cada cota, pelo nome; sem entrada, vale o que foi lido. */
   typed: Record<string, string>
@@ -32,6 +32,11 @@ export type Draft = {
 
 export const newDraft = (image: PlanImage, reading: Reading): Draft => ({
   image, reading, reference: null, typed: {}, checked: [], past: [], future: [],
+})
+
+/** Lida pela IA: a planta já vem desenhada, e a pessoa dá a escala e confere. */
+export const readDraft = (image: PlanImage, reading: Reading): Draft => ({
+  ...newDraft(image, reading), reference: { kind: 'line', line: null, length: null, fitted: true },
 })
 
 /** Sem leitura: a pessoa marca a escala e desenha a planta sobre a foto. */
@@ -62,6 +67,7 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
   const { image, reading, reference, typed, checked } = draft
   const isScaled = !reference || hasScale(reference)
   const { dimensions } = reading.project
+  const wasRead = !reference || (reference.kind === 'line' && !!reference.fitted)
   const [selected, setSelected] = useState<string | null>(null)
   const [step, setStep] = useState<Step>(isScaled ? 'walls' : 'scale')
   const [tool, setTool] = useState<Tool>(isScaled ? 'select' : 'fit')
@@ -80,7 +86,7 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
     setSelection(null)
     const { tools } = STEPS.find((s) => s.step === next)!
     // Quem desenha entra em cada passo pronto para desenhar; quem confere uma leitura, para consertar.
-    chooseTool(reference || !tools.includes('select') ? tools[0] ?? 'select' : 'select')
+    chooseTool(!wasRead || !tools.includes('select') ? tools[0] ?? 'select' : 'select')
   }
 
   const now: Snapshot = { reading, reference }
@@ -188,7 +194,10 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
     setReference({ kind: 'line', line: null, length: null })
   }
   const setLine = (line: Line, isNew: boolean) =>
-    setReference({ kind: 'line', line, length: isNew || reference?.kind !== 'line' ? null : reference.length })
+    // O resto da referência continua: numa planta lida, é o que preserva a inclinação da foto.
+    setReference(reference?.kind === 'line'
+      ? { ...reference, line, length: isNew ? null : reference.length }
+      : { kind: 'line', line, length: null })
 
   const confirm = () => {
     if (!ready || !correction.ok) return
@@ -217,7 +226,7 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
     dimensions: dimensions.length > 0 && missing === 0,
   }
   // O que falta só interessa quando a pessoa já passou por onde se resolve.
-  const showsIssues = !reference || step === 'rooms' || step === 'dimensions'
+  const showsIssues = (wasRead && isScaled) || step === 'rooms' || step === 'dimensions'
   const label = chosen ? `${typed[chosen.name] ?? formatNumber(chosen.value)} m` : ''
 
   return (
@@ -243,7 +252,7 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
       </div>
 
       <section className="check-list">
-        <h1>{reference ? 'Desenhe a planta' : 'Confira a planta'}</h1>
+        <h1>{wasRead ? 'Confira a planta' : 'Desenhe a planta'}</h1>
         <nav className="steps" aria-label="Passos">
           {STEPS.map((s, i) => (
             <button

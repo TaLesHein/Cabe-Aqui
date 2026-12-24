@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import type { Project } from '../model/schema'
+import { aiReader, ReadError } from '../reader/ai'
 import { ImageError, prepareImage, type PlanImage } from '../reader/image'
 import type { Reading } from '../reader/reading'
-import { SAMPLES, simulatedReader, type SampleId } from '../reader/simulated'
 import type { Work } from '../storage/work'
 import { SavedWork } from './SavedWork'
 
@@ -22,7 +22,6 @@ type Props = {
 /** Primeira tela: a pessoa envia a imagem da planta e acompanha a leitura. */
 export function UploadScreen({ examples, saved, damaged, onResume, onDelete, onRead, onDraw, onExample }: Props) {
   const [image, setImage] = useState<PlanImage | null>(null)
-  const [sample, setSample] = useState<SampleId>(SAMPLES[0].id)
   const [step, setStep] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -49,9 +48,9 @@ export function UploadScreen({ examples, saved, damaged, onResume, onDelete, onR
     reading.current = controller
     setError(null)
     try {
-      onRead(image, await simulatedReader(sample)(image.blob, { signal: controller.signal, onProgress: setStep }))
-    } catch {
-      if (!controller.signal.aborted) setError('Não consegui ler a planta. Tente outra foto ou desenhe sobre esta.')
+      onRead(image, await aiReader(image.blob, { signal: controller.signal, onProgress: setStep }))
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof ReadError ? e.message : 'Não consegui ler a planta. Tente outra foto ou desenhe sobre esta.')
       setStep(null)
     }
   }
@@ -112,24 +111,16 @@ export function UploadScreen({ examples, saved, damaged, onResume, onDelete, onR
 
       {image && !step && (
         <>
-          {saved && <p className="notice tight">Quando você começar a desenhar, esta planta toma o lugar do projeto guardado.</p>}
+          {saved && <p className="notice tight">Quando você ler ou desenhar, esta planta toma o lugar do projeto guardado.</p>}
+          <button className="btn primary" onClick={read}>Ler a planta</button>
+          <p className="hint">
+            A IA acha paredes, portas e janelas, e você confere depois. Ela roda no seu aparelho: a foto não é enviada.
+            São uns 11 MB para baixar.
+          </p>
           <div className="choices">
             <button className="btn" onClick={() => input.current?.click()}>Trocar imagem</button>
-            <button className="btn primary" onClick={() => onDraw(image)}>Desenhar sobre a foto</button>
+            <button className="btn" onClick={() => onDraw(image)}>Desenhar sobre a foto</button>
           </div>
-          {/* Não lê a foto de verdade: no site publicado, enganaria quem visita. */}
-          {import.meta.env.DEV && (
-            <fieldset className="samples">
-              <legend>Leitura simulada, só para as duas plantas de teste</legend>
-              {SAMPLES.map((s) => (
-                <label key={s.id}>
-                  <input type="radio" name="sample" checked={sample === s.id} onChange={() => setSample(s.id)} />
-                  {s.name}
-                </label>
-              ))}
-              <button className="btn" onClick={read}>Ler a planta</button>
-            </fieldset>
-          )}
         </>
       )}
 

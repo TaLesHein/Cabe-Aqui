@@ -176,10 +176,6 @@ button { font: inherit; color: inherit; }
 }
 @keyframes scan { from { transform: translateY(-60%); } to { transform: translateY(270%); } }
 @media (prefers-reduced-motion: reduce) { .preview.reading::after { animation: none; } }
-.samples { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
-.samples legend { padding: 0 6px; color: var(--muted); font-size: 13px; }
-.samples label { display: flex; align-items: center; gap: 10px; padding: 8px 0; cursor: pointer; }
-.samples input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .progress { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .progress p { margin: 0; }
 .progress .btn { width: auto; }
@@ -232,6 +228,9 @@ button { font: inherit; color: inherit; }
   background: rgba(255, 255, 255, 0.09); border: 1px solid var(--line); border-radius: 8px;
 }
 .callout button:hover { background: var(--accent); color: #2a1d12; }
+/* Na escala, a pessoa precisa ler os números da foto por baixo do que a IA desenhou. */
+.plan-frame.line :is(.wall, .opening) { opacity: 0.45; }
+.plan-frame.line :is(.room, .entrance, .swing) { display: none; }
 .plan .scale-line line { stroke: #c2185b; }
 .plan .scale-line circle { fill: #fff; stroke: #c2185b; }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }

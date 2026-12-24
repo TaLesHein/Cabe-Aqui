@@ -15,7 +15,7 @@ const workSchema = z.object({
   reading: readingSchema,
   reference: z
     .discriminatedUnion('kind', [
-      z.object({ kind: z.literal('line'), line: z.tuple([point, point]).nullable(), length }),
+      z.object({ kind: z.literal('line'), line: z.tuple([point, point]).nullable(), length, fitted: z.boolean().optional() }),
       z.object({ kind: z.literal('corners'), width: length, depth: length }),
     ])
     .nullable(),
