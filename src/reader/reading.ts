@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { projectSchema } from '../model/schema'
+import { pieceSchema } from './pieces'
 
 const fraction = z.number().min(-0.5).max(1.5)
 
@@ -12,6 +13,8 @@ export const readingSchema = z.object({
   anchors: z
     .array(z.object({ plan: z.tuple([z.number(), z.number()]), image: z.tuple([fraction, fraction]) }))
     .length(4),
+  /** Os móveis desenhados na planta. Viram peças de verdade só na hora de gerar o 3D. */
+  pieces: z.array(pieceSchema).optional(),
 })
 
 export type Reading = z.infer<typeof readingSchema>

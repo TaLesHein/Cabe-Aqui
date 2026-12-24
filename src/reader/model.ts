@@ -12,26 +12,26 @@ function edgeColor({ width, height, data }: Pixels): number[] {
 
 export type Model = (image: Pixels) => Promise<Mask>
 
-/** Abre a IA treinada em `ia/`. Ela roda no próprio aparelho: a foto não vai para lugar nenhum. */
-export async function openModel(weights: Uint8Array, wasm: ArrayBuffer): Promise<Model> {
+/** Abre uma das IAs treinadas em `ia/`; `side` é o lado da imagem que ela espera. Ela roda no próprio aparelho: a foto não vai para lugar nenhum. */
+export async function openModel(weights: Uint8Array, wasm: ArrayBuffer, side = SIDE): Promise<Model> {
   ort.env.wasm.wasmBinary = wasm
   // Mais de um núcleo exige cabeçalhos que o GitHub Pages não envia.
   ort.env.wasm.numThreads = 1
   const session = await ort.InferenceSession.create(weights, { executionProviders: ['wasm'] })
   return async (image) => {
     const { width, height } = image
-    const [left, top] = [(SIDE - width) >> 1, (SIDE - height) >> 1]
+    const [left, top] = [(side - width) >> 1, (side - height) >> 1]
     const [r, g, b] = edgeColor(image)
-    const square = new Uint8Array(SIDE * SIDE * 4)
+    const square = new Uint8Array(side * side * 4)
     for (let i = 0; i < square.length; i += 4) square.set([r, g, b, 255], i)
     for (let y = 0; y < height; y++) {
-      square.set(image.data.subarray(y * width * 4, (y + 1) * width * 4), ((y + top) * SIDE + left) * 4)
+      square.set(image.data.subarray(y * width * 4, (y + 1) * width * 4), ((y + top) * side + left) * 4)
     }
-    const { mapa } = await session.run({ imagem: new ort.Tensor('uint8', square, [1, SIDE, SIDE, 4]) })
+    const { mapa } = await session.run({ imagem: new ort.Tensor('uint8', square, [1, side, side, 4]) })
     const painted = mapa.data as Uint8Array
     const data = new Uint8Array(width * height)
     for (let y = 0; y < height; y++) {
-      const from = (y + top) * SIDE + left
+      const from = (y + top) * side + left
       data.set(painted.subarray(from, from + width), y * width)
     }
     return { width, height, data }

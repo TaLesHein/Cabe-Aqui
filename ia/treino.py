@@ -1,5 +1,5 @@
 """Treina o leitor só com plantas inventadas na hora: nenhuma se repete.
-Para rodar: treinar.py.
+Duas tarefas: "paredes" (paredes, portas e janelas) e "moveis". Para rodar: treinar.py.
 """
 import argparse
 import os
@@ -11,12 +11,16 @@ import torch
 from fornecedor import lote, lotes
 from gerador import CLASSES
 from modelo import Leitor
+from moveis import MOVEIS
 
-LADO = 512
-PESOS = torch.tensor([1.0, 2.0, 4.0, 4.0])  # porta e janela ocupam pouco da imagem
+# nomes das classes, lado da imagem, imagens por passo e peso de cada classe: porta e janela ocupam pouco da imagem
+TAREFAS = {
+    'paredes': (CLASSES, 768, 4, [1.0, 2.0, 4.0, 4.0]),
+    'moveis': (MOVEIS, 512, 6, [1.0] + [2.0] * (len(MOVEIS) - 1)),
+}
 
 
-def acertos(saida, certo, n=4):
+def acertos(saida, certo, n):
     """Para cada classe: quanto do que ela marcou coincide com a resposta (0 a 1)."""
     p = saida.argmax(1)
     return torch.stack([torch.stack([((p == c) & (certo == c)).sum(), ((p == c) | (certo == c)).sum()]) for c in range(n)])
@@ -35,23 +39,25 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument('pasta')
     a.add_argument('--minutos', type=float, default=30)
-    a.add_argument('--lote', type=int, default=8)
-    a.add_argument('--processos', type=int, default=5)
+    a.add_argument('--tarefa', choices=list(TAREFAS), default='paredes')
+    a.add_argument('--base', help='começa dos pesos de outro treino, mesmo de outra tarefa')
+    a.add_argument('--processos', type=int, default=3)
     a.add_argument('--taxa', type=float, default=2e-3)
     a.add_argument('--semente', type=int, default=1_000_000)
-    a.add_argument('--continuar', action='store_true')
     o = a.parse_args()
     os.makedirs(o.pasta, exist_ok=True)
     caminho = os.path.join(o.pasta, 'leitor.pt')
     # na GTX 1650, cudnn.benchmark e channels_last deixam cada passo 5 vezes mais lento (medido)
-    m = Leitor().cuda()
-    if o.continuar:
-        m.load_state_dict(torch.load(caminho, weights_only=True))
+    classes, lado, quantas, pesos = TAREFAS[o.tarefa]
+    m = Leitor(len(classes)).cuda()
+    if o.base:  # o que não tem o mesmo formato é a última camada, que muda com a tarefa
+        velhos, novos = torch.load(o.base, weights_only=True), m.state_dict()
+        m.load_state_dict({k: velhos[k] if velhos[k].shape == v.shape else v for k, v in novos.items()})
     print(f'{sum(p.numel() for p in m.parameters()) / 1e6:.2f} milhões de números', flush=True)
     opt = torch.optim.AdamW(m.parameters(), lr=o.taxa, weight_decay=1e-4)
-    pesos = PESOS.cuda()
-    prova = [[torch.from_numpy(v) for v in lote(i, 8, LADO)] for i in range(0, 64, 8)]  # nunca entram no treino
-    dados = lotes(o.semente, o.lote, LADO, o.processos)
+    pesos = torch.tensor(pesos).cuda()
+    prova = [[torch.from_numpy(v) for v in lote(i, 4, lado, o.tarefa)] for i in range(0, 64, 4)]  # nunca entram no treino
+    dados = lotes(o.semente, quantas, lado, o.processos, o.tarefa)
     comeco = ultimo = time.time()
     fim = comeco + o.minutos * 60
     soma, n = 0.0, 0
@@ -70,11 +76,11 @@ def main():
         if agora - ultimo > 60 or feito >= 1:
             m.eval()
             with torch.no_grad():
-                t = sum(acertos(m(x.cuda().float() / 127.5 - 1), y.cuda()) for x, y in prova)
+                t = sum(acertos(m(x.cuda().float() / 127.5 - 1), y.cuda(), len(classes)) for x, y in prova)
             m.train()
             torch.save(m.state_dict(), caminho)
-            notas = ' '.join(f'{c} {100 * float(v[0] / v[1]):.0f}%' for c, v in zip(CLASSES[1:], t[1:]))
-            print(f'{(agora - comeco) / 60:5.1f} min  {(passo + 1) * o.lote} plantas  perda {float(soma / n):.3f}  {notas}', flush=True)
+            notas = ' '.join(f'{c} {100 * float(v[0] / v[1].clamp(min=1)):.0f}%' for c, v in zip(classes[1:], t[1:]))
+            print(f'{(agora - comeco) / 60:5.1f} min  {(passo + 1) * quantas} imagens  perda {float(soma / n):.3f}  {notas}', flush=True)
             soma, n, ultimo = 0.0, 0, time.time()
             if feito >= 1:
                 break

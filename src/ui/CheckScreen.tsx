@@ -8,6 +8,7 @@ import type { PlanImage } from '../reader/image'
 import {
   applyReference, blankReading, cornersProblem, isScaled as hasScale, middleSquare, moveDrawing, type Line, type Reference,
 } from '../reader/manual'
+import { placePieces } from '../reader/place'
 import type { Reading } from '../reader/reading'
 import { EditToolbar } from './EditToolbar'
 import { formatNumber, parseMeters } from './format'
@@ -201,7 +202,9 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
 
   const confirm = () => {
     if (!ready || !correction.ok) return
-    const project = finishPlan(correction.project, measures)
+    // Os móveis entram antes dos acertos finais: assim acompanham a parede deles se ela andar.
+    const furnished = correctDimensions({ ...reading.project, furniture: placePieces(reading) }, measures)
+    const project = finishPlan(furnished.ok ? furnished.project : correction.project, measures)
     onConfirm({
       ...project,
       dimensions: project.dimensions.map((d) => ({ ...d, confirmed: checked.includes(d.name) })),

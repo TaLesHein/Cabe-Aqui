@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import apartamento32 from './data/apartamento-32m2.json'
 import apartamento38 from './data/apartamento-38m2.json'
-import { arrange, furnish, type RoomLayouts } from './model/arrange'
+import { furnish, type RoomLayouts } from './model/arrange'
 import { projectSchema, type Project } from './model/schema'
+import { layoutsOf } from './model/settle'
 import { deleteWork, loadWork, saveWork } from './storage/database'
 import { useAutosave } from './storage/useAutosave'
 import { hasWork, type Work } from './storage/work'
@@ -47,8 +48,9 @@ export function App() {
 
   const view = (project: Project, example: boolean, choices: Record<string, number> = {}) => {
     resetView()
-    const isFurnished = project.furniture.length > 0
-    const open = () => setScreen({ name: 'view', project, example, rooms: isFurnished ? [] : arrange(project), choices })
+    // Os exemplos já vêm arrumados; na planta da pessoa, os móveis lidos ainda precisam se acomodar.
+    const isFurnished = example && project.furniture.length > 0
+    const open = () => setScreen({ name: 'view', project, example, rooms: isFurnished ? [] : layoutsOf(project), choices })
     if (isFurnished) return open()
     // Arrumar trava a tela por um instante. A espera deixa o aviso aparecer antes.
     setScreen({ name: 'arranging' })

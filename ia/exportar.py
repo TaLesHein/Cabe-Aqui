@@ -1,6 +1,6 @@
-"""Prepara o leitor para o navegador: python exportar.py leitor.pt ../src/reader/leitor.onnx
+"""Prepara uma IA para o navegador: python exportar.py leitor.pt ../src/reader/leitor.onnx [paredes|moveis]
 
-Entra a imagem como o navegador a entrega (512 x 512, RGBA, um byte por cor) e sai um número por ponto.
+Entra a imagem como o navegador a entrega (quadrada, RGBA, um byte por cor) e sai um número por ponto.
 Os pesos são guardados com metade da precisão: o arquivo cai pela metade e a leitura não muda.
 """
 import sys
@@ -11,6 +11,7 @@ import torch
 from onnx import TensorProto, helper, numpy_helper
 
 from modelo import Leitor
+from treino import TAREFAS
 
 
 class ParaNavegador(torch.nn.Module):
@@ -42,10 +43,11 @@ def reduzir(m):
 
 
 def main():
-    peso, saida = sys.argv[1:3]
-    leitor = Leitor()
+    peso, saida, tarefa = [*sys.argv[1:], 'paredes'][:3]
+    classes, lado, *_ = TAREFAS[tarefa]
+    leitor = Leitor(len(classes))
     leitor.load_state_dict(torch.load(peso, map_location='cpu', weights_only=True))
-    exemplo = torch.zeros(1, 512, 512, 4, dtype=torch.uint8)
+    exemplo = torch.zeros(1, lado, lado, 4, dtype=torch.uint8)
     torch.onnx.export(ParaNavegador(leitor).eval(), (exemplo,), saida, input_names=['imagem'], output_names=['mapa'],
                       opset_version=17, dynamo=False)
     m = reduzir(onnx.load(saida))

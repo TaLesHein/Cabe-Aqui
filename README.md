@@ -1,6 +1,6 @@
 # Cabe Aqui
 
-Envie a imagem da planta do seu apartamento, deixe a IA achar as paredes e veja tudo em 3D, com móveis planejados em tamanho real. O site mostra o que cabe, o que fica apertado e o que não cabe.
+Envie a imagem da planta do seu apartamento, deixe a IA achar as paredes e os móveis e veja tudo em 3D, com móveis planejados em tamanho real. O site mostra o que cabe, o que fica apertado e o que não cabe.
 
 **[Abrir o site](https://taleshein.github.io/Cabe-Aqui/)** · funciona no computador e no celular, sem cadastro. Para ver o 3D na hora, abra um dos exemplos prontos.
 
@@ -8,9 +8,9 @@ Envie a imagem da planta do seu apartamento, deixe a IA achar as paredes e veja 
 
 ## Como funciona
 
-1. **Leitura:** uma IA acha paredes, portas e janelas na foto. Ela roda no seu aparelho. Quem preferir desenha tudo à mão.
+1. **Leitura:** uma IA acha paredes, portas e janelas na foto, e outra acha os móveis desenhados. Elas rodam no seu aparelho. Quem preferir desenha tudo à mão.
 2. **Conferência:** você risca uma medida escrita na planta, como 3,92 m, digita o número, e as outras saem dela. Depois corrige o que a IA errou.
-3. **3D:** o site endireita o que saiu torto, escolhe e posiciona os móveis e monta o apartamento.
+3. **3D:** o site endireita o que saiu torto, põe os móveis onde a planta os mostra, arruma sozinho os cômodos em que não achou nenhum e monta o apartamento.
 4. **Visita:** dá para girar, caminhar por dentro, abrir portas, trocar a arrumação de cada cômodo e baixar tudo num arquivo HTML que abre sem internet.
 
 A imagem da planta não sai do aparelho: não há servidor, e o projeto fica guardado no próprio navegador.
@@ -30,6 +30,8 @@ A imagem da planta não sai do aparelho: não há servidor, e o projeto fica gua
 **Endireitar olhando a planta inteira.** Corrigir uma parede por vez abre buracos nas quinas. O site alinha paredes que deveriam estar na mesma linha, fecha as quinas e desiste do ajuste se ele estragar um cômodo ou uma porta. Medida digitada vale mais que o traço.
 
 **Uma IA treinada do zero, só para ler plantas.** É uma rede pequena (U-Net, 3,4 milhões de parâmetros, 7 MB), treinada numa placa de vídeo comum com plantas inventadas por um gerador próprio, sem usar plantas de terceiros. Ela roda no navegador, sem servidor nem custo por uso. O código do treino está em `ia/`.
+
+**Os móveis vêm depois das paredes.** Com as paredes lidas, a foto é endireitada e posta sempre em escala parecida, e uma cama passa a ocupar os mesmos pontos em qualquer planta. A segunda rede partiu dos pesos da primeira. A posição de cada móvel fica guardada na foto, não em milímetros: se a pessoa muda a escala, ele continua no lugar certo. No 3D entram modelos padrão, no lugar e no tamanho do desenho, dentro de medidas que existem de verdade.
 
 **A IA só enxerga; quem monta é a geometria.** A rede pinta cada ponto da foto como parede, porta, janela ou fundo. Transformar essa pintura em paredes retas, fechar quinas e descartar manchas soltas é código comum, com testes.
 

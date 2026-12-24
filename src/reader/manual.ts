@@ -85,11 +85,12 @@ export function applyReference(reading: Reading, reference: Reference, image: Si
 }
 
 /** Troca a escala sem tirar o desenho de cima da foto: cada ponto vai à foto pela escala antiga e volta pela nova. */
-export function moveDrawing({ project, anchors: old }: Reading, anchors: Reading['anchors']): Reading | null {
+export function moveDrawing(reading: Reading, anchors: Reading['anchors']): Reading | null {
+  const { project, anchors: old } = reading
   const toPhoto = projection(old.map((a) => a.plan), old.map((a) => a.image))
   const toPlan = unprojection(anchors.map((a) => a.plan), anchors.map((a) => a.image))
   const moved = toPhoto && toPlan && redraw(project, (p) => toPlan(toPhoto(p)))
-  return moved && { project: moved, anchors }
+  return moved && { ...reading, project: moved, anchors }
 }
 
 /** Inclinação, em graus, em relação ao deitado ou ao em pé, o que estiver mais perto. */

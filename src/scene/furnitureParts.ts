@@ -229,6 +229,13 @@ const BUILDERS: Record<Furniture['type'], Builder> = {
     ]
   },
 
+  counter: (w, d, h) => [
+    part('metal', [0, w], [0, 0.1], [0, d - 0.08]),
+    part('lacquer', [0, w], [0.1, h - 0.03], [0, d - 0.04]),
+    ...fronts('lacquer', Math.max(1, Math.round(w / 0.45)), w, [0.1, h - 0.06], [d - 0.04, d - 0.02]),
+    part('stone', [0, w], [h - 0.03, h], [0, d]),
+  ],
+
   'wall-cabinet'(w, d, h) {
     return [
       part('wood', [0, w], [0, h], [0, d - 0.02]),

@@ -115,7 +115,7 @@ export function UploadScreen({ examples, saved, damaged, onResume, onDelete, onR
           <button className="btn primary" onClick={read}>Ler a planta</button>
           <p className="hint">
             A IA acha paredes, portas e janelas, e você confere depois. Ela roda no seu aparelho: a foto não é enviada.
-            São uns 11 MB para baixar.
+            São uns 17 MB para baixar.
           </p>
           <div className="choices">
             <button className="btn" onClick={() => input.current?.click()}>Trocar imagem</button>
