@@ -13,11 +13,11 @@ import torch
 from gerador import CLASSES, JANELA, PAREDE, PORTA, pintar
 from modelo import Leitor
 
-LADO = 512
+LADO = 768
 
 
 def quadrar(im, meio):
-    """Encolhe para caber em 512 x 512 e completa as sobras com a cor da borda."""
+    """Encolhe para caber em 768 x 768 e completa as sobras com a cor da borda."""
     h, w = im.shape[:2]
     k = LADO / max(h, w)
     im = cv2.resize(im, (round(w * k), round(h * k)), interpolation=meio)

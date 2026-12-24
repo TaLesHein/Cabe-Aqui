@@ -8,6 +8,8 @@ import cv2
 import numpy as np
 
 FUNDO, PAREDE, PORTA, JANELA = 0, 1, 2, 3
+# desenhados como janela, mas o primeiro conta como porta
+VIDRO, GUARDA_CORPO = 4, 5
 CLASSES = ('fundo', 'parede', 'porta', 'janela')
 TELA = 768
 CELULA = 50  # mm
@@ -60,10 +62,33 @@ def trechos(grade):
     return saida
 
 
+def recortar(r, grade, novo, larg, comp):
+    """Tira um cômodo pequeno do canto de um maior: lavabo, closet, roupeiro ou duto."""
+    for i in r.permutation(np.unique(grade)[1:]):
+        ys, xs = np.nonzero(grade == i)
+        a, b = int(r.uniform(*larg)) // CELULA, int(r.uniform(*comp)) // CELULA
+        if r.random() < .5:
+            a, b = b, a
+        if xs.max() - xs.min() < a + 1100 // CELULA or ys.max() - ys.min() < b + 1100 // CELULA:
+            continue
+        x = xs.min() if r.random() < .5 else xs.max() + 1 - a
+        y = ys.min() if r.random() < .5 else ys.max() + 1 - b
+        if (grade[y:y + b, x:x + a] == i).all():
+            grade[y:y + b, x:x + a] = novo
+            return True
+    return False
+
+
 def planta(r):
-    w, h = (int(r.uniform(4500, 11000)) // CELULA * CELULA for _ in range(2))
+    grande = r.random() < .45
+    if grande:
+        w, h = (int(r.uniform(*t)) // CELULA * CELULA for t in ((9000, 16000), (6000, 11500)))
+        if r.random() < .3:
+            w, h = h, w
+    else:
+        w, h = (int(r.uniform(4500, 11000)) // CELULA * CELULA for _ in range(2))
     comodos = []
-    dividir(r, 0, 0, w, h, int(r.integers(3, 10)), comodos)
+    dividir(r, 0, 0, w, h, int(r.integers(6, 14) if grande else r.integers(3, 10)), comodos)
     margem = 2
     grade = np.zeros((h // CELULA + 2 * margem, w // CELULA + 2 * margem), np.int32)
     for i, (x, y, cw, ch) in enumerate(comodos, 1):
@@ -79,13 +104,23 @@ def planta(r):
         ys, xs = np.nonzero(grade)
         cy, cx = (ys.min(), ys.max() + 1 - n)[r.integers(2)], (xs.min(), xs.max() + 1 - n // 2)[r.integers(2)]
         grade[cy:cy + n, cx:cx + n // 2] = 0
+    dutos, total = set(), len(comodos)
+    for _ in range(int(r.integers(0, 5 if grande else 3))):
+        duto = r.random() < .45
+        if recortar(r, grade, total + 1, *(((350, 900), (500, 1700)) if duto else ((900, 1600), (1100, 2400)))):
+            total += 1
+            if duto:
+                dutos.add(total)
     paredes, vaos = [], []
     externa, interna = r.uniform(120, 260), r.uniform(70, 170)
     if r.random() < 0.35:
         interna = externa
     todos = trechos(grade)
     unidos = {0: 0}
-    raiz = {i: i for i in range(len(comodos) + 1)}
+    raiz = {i: i for i in range(total + 1)}
+    beira = sorted({a + b for *_, a, b in todos if (a == 0 or b == 0)} - dutos)
+    tamanho = {i: (grade == i).sum() * CELULA ** 2 / 1e6 for i in beira}
+    terracos = {int(i) for i in r.permutation([i for i in beira if tamanho[i] > 2])[:2] if r.random() < .3} if len(beira) > 3 else set()
 
     def topo(i):
         while raiz[i] != i:
@@ -98,13 +133,24 @@ def planta(r):
         fora = a == 0 or b == 0
         esp = externa if fora else interna
         comp = fim - ini
-        if not fora and comp > 1500 and r.random() < 0.13:  # cômodos abertos um para o outro
+        if a in dutos or b in dutos:
+            paredes.append((d, linha, ini, fim, esp))
+            continue
+        terraco = a in terracos or b in terracos
+        if not fora and not terraco and comp > 1500 and r.random() < 0.13:  # cômodos abertos um para o outro
             raiz[topo(a)] = topo(b)
             if r.random() < 0.5:
                 sobra = r.uniform(200, 700)
                 paredes.append((d, linha, ini, ini + sobra, esp))
             continue
+        if not fora and r.random() < .1:
+            esp = externa
         paredes.append((d, linha, ini, fim, esp))
+        if r.random() < .06:  # pilar, mais grosso que a parede
+            paredes.append((d, linha, ini, ini + r.uniform(150, 600), esp * r.uniform(1.4, 3)))
+        if fora and terraco and comp > 900 and r.random() < .8:
+            vaos.append((GUARDA_CORPO, d, linha, ini + externa / 2, fim - externa / 2, esp))
+            continue
         livre = comp - externa - 200
         if livre < 500:
             continue
@@ -118,13 +164,20 @@ def planta(r):
             return meio + onde - larg / 2
 
         if not fora:
+            if livre > 1200 and r.random() < (.75 if terraco else .07):
+                larg = min(livre, r.uniform(1200, 3200))
+                p = lugar(larg)
+                if p is not None:
+                    raiz[topo(a)] = topo(b)
+                    vaos.append((VIDRO, d, linha, p, p + larg, esp))
+                    continue
             if topo(a) != topo(b) or r.random() < 0.08:
                 larg = min(livre, r.uniform(600, 1000))
                 p = lugar(larg)
                 if p is not None:
                     raiz[topo(a)] = topo(b)
                     vaos.append((PORTA, d, linha, p, p + larg, esp))
-        elif not tem_entrada and r.random() < 0.55:
+        elif not tem_entrada and not terraco and r.random() < 0.55:
             larg = min(livre, r.uniform(750, 1050))
             p = lugar(larg)
             if p is not None:
@@ -135,7 +188,7 @@ def planta(r):
             p = lugar(larg)
             if p is not None:
                 vaos.append((JANELA, d, linha, p, p + larg, esp))
-    return grade, paredes, vaos
+    return grade, paredes, vaos, dutos
 
 
 # --- o desenho ---
@@ -276,14 +329,15 @@ def texto(r, im, s, x, y, alt, c, giro=0):
     z[:] = z * (1 - a) + np.array(c) * a
 
 
-def desenhar(r):
-    grade, paredes, vaos = planta(r)
+def desenhar(r, mobiliar=None, escala=None):
+    """A imagem e o mapa de paredes. Com `mobiliar`, também o mapa de móveis; `escala` limita os pontos por mm."""
+    grade, paredes, vaos, dutos = planta(r)
     H, W = grade.shape[0] * CELULA, grade.shape[1] * CELULA
-    k = TELA * r.uniform(0.68, 0.97) / max(H, W)
+    k = min(TELA * r.uniform(0.68, 0.97) / max(H, W), escala or 1)
     ox, oy = (TELA - W * k) * r.uniform(.25, .75), (TELA - H * k) * r.uniform(.25, .75)
     papel = np.array(cor(r, 205, 255, 6), np.float32)
     im = np.ones((TELA, TELA, 3), np.float32) * papel
-    mapa = np.zeros((TELA, TELA), np.uint8)
+    mapa, moveis = np.zeros((TELA, TELA), np.uint8), np.zeros((TELA, TELA), np.uint8)
     X, Y = (lambda v: ox + v * k), (lambda v: oy + v * k)
 
     if r.random() < 0.4:  # sombra do apartamento no papel
@@ -306,6 +360,19 @@ def desenhar(r):
         chao = np.ones((d - b, c - a, 3), np.float32) * papel if simples else (mesmo[b:d, a:c] if mesmo is not None else piso(r, d - b, c - a, k))
         z = im[b:d, a:c]
         z[dentro] = chao[dentro]
+        if i in dutos:
+            z[dentro] = cor(r, 200, 255, 3)
+            if r.random() < .8:
+                t = cor(r, 0, 120, 4)
+                cv2.line(im, (a, b), (c, d), t, 1, cv2.LINE_AA)
+                cv2.line(im, (c, b), (a, d), t, 1, cv2.LINE_AA)
+            continue
+        if mobiliar:
+            quarto, marcas = z.copy(), np.zeros(dentro.shape, np.uint8)
+            mobiliar(r, quarto, marcas, k, dentro)
+            z[dentro] = quarto[dentro]
+            moveis[b:d, a:c][dentro] = marcas[dentro]
+            continue
         if r.random() < 0.12:
             continue
         # móveis: quase todos encostados na parede, como numa planta de verdade
@@ -364,7 +431,7 @@ def desenhar(r):
         a, b, c, e = int(round(X(x0))), int(round(Y(y0))), int(round(X(x1))), int(round(Y(y1)))
         if c - a < 2 or e - b < 2:
             continue
-        mapa[b:e, a:c] = tipo
+        mapa[b:e, a:c] = {VIDRO: PORTA, GUARDA_CORPO: JANELA}.get(tipo, tipo)
 
         def L(t0, s0, t1, s1, co, g=1):
             """Traço dentro do vão: t ao longo da parede, s de um lado ao outro dela (0 a 1)."""
@@ -401,7 +468,10 @@ def desenhar(r):
                 p, q = ((cx + desvio - comp / 2, cy + lado * fora), (cx + desvio + comp / 2, cy + lado * fora)) if d else ((cx + lado * fora, cy + desvio - comp / 2), (cx + lado * fora, cy + desvio + comp / 2))
                 p, q = (tuple(int(round(v)) for v in t) for t in (p, q))
                 cv2.line(im, p, q, cor(r, 215, 255, 4), g + 2)
-                cv2.line(im, p, q, traco, g)
+                cv2.line(im, p, q, traco if r.random() < .6 else cor(r, 190, 250, 4), g)
+            if entrada and r.random() < .35:  # soleira com um filete de cada lado
+                L(0, 0, 1, 0, cor(r, 90, 220))
+                L(0, 1, 1, 1, cor(r, 90, 220))
             if entrada and r.random() < .5:  # seta que aponta a entrada
                 sentido = 1 if entrada[1] else -1
                 n = np.array([0, sentido] if d else [sentido, 0])
@@ -411,6 +481,14 @@ def desenhar(r):
             if modo == 'batente' or r.random() < .2:
                 L(0, 0, 0, 1, cor(r, 215, 255, 4), 2)
                 L(1, 0, 1, 1, cor(r, 215, 255, 4), 2)
+        elif tipo == GUARDA_CORPO:
+            im[b:e, a:c] = cor(r, 200, 255, 6)
+            for s in (0, r.uniform(.3, .7), 1):
+                L(0, s, 1, s, cor(r, 60, 210))
+            if r.random() < .6:  # montantes
+                n = max(3, int((fim - ini) / r.uniform(80, 500)))
+                for t in range(n):
+                    L(t / n, .15, t / n, .85, cor(r, 110, 200))
         else:
             im[b:e, a:c] = cor(r, 175, 255, 12) if r.random() < .75 else (r.uniform(200, 255), r.uniform(180, 230), r.uniform(120, 200))
             if modo_janela == 0:
@@ -454,6 +532,9 @@ def desenhar(r):
         y = int(TELA * r.uniform(.93, .98))
         im[y:] = cor(r, 0, 200, 20)
         texto(r, im, f'{r.integers(1, 4)} DORMS. {r.uniform(25, 90):.2f}M2', TELA / 2, y - 14, 20, tint)
+    if mobiliar:
+        moveis[mapa > 0] = 0
+        return np.clip(im, 0, 255), mapa, moveis
     return np.clip(im, 0, 255), mapa
 
 
@@ -511,8 +592,10 @@ def fotografar(r, im, mapa, lado):
     return im, mapa
 
 
-def exemplo(semente, lado=512):
+def exemplo(semente, lado=768):
+    global TELA
     r = np.random.default_rng(semente)
+    TELA = int(r.choice([768, 960, 1152]))  # traços e letras finos ou grossos em relação à planta
     return fotografar(r, *desenhar(r), lado)
 
 

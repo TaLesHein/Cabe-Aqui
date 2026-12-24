@@ -1,5 +1,5 @@
 import type { Axis } from '../model/correction'
-import { addRoom, drawOpening } from '../model/editing'
+import { addRoom, drawOpening, setWall } from '../model/editing'
 import { covers, freeArea, polygonArea, projectBounds, type Area } from '../model/geometry'
 import { unprojection } from '../model/projection'
 import type { Opening, Point, Project, Room, Wall } from '../model/schema'
@@ -34,6 +34,11 @@ const PROBE = 250
 /** Até este tamanho, um cômodo separado costuma ser banheiro ou área de serviço. */
 const SMALL_ROOM = 5e6
 const BALCONY_DOOR = 1000
+/** Porta mais larga que isso é de vidro, de correr: folha de abrir não chega a esse tamanho. */
+const WIDE_DOOR = 1300
+/** Guarda-corpo de terraço: menor comprimento e quanto dele precisa estar pintado como vidro. */
+const MIN_RAILING = 900
+const RAILING_GLASS = 0.6
 
 /** Parede ainda em pontos da imagem endireitada: posição da linha e de onde a onde ela vai. */
 type Line = { axis: Axis; line: number; from: number; to: number; thickness: number }
@@ -107,6 +112,28 @@ function closeOutline(lines: Line[], sides: Mask[], thickness: number): Line[] {
   return result.filter((l) => l.to > l.from)
 }
 
+/** Leva a ponta solta de uma parede de fora até a quina que ela faria com outra, completando as duas: é o canto do terraço que não foi pintado. */
+function meetOutside(lines: Line[], sides: Mask[], thickness: number): Line[] {
+  const result = lines.map((l) => ({ ...l }))
+  const most = thickness * OUTER_HOLE
+  for (const l of result) {
+    if (l.to - l.from < thickness * 6) continue
+    for (const [end, way] of [['from', -1], ['to', 1]] as const) {
+      if (crossingOf(result, l, thickness * REACH).some((o) => Math.abs(o.line - l[end]) <= thickness * LOOSE_REACH)) continue
+      if (!isOuter(sides[l.axis], l[end] - way * thickness, l.line, thickness)) continue
+      const other = result
+        .filter((o) => o.axis !== l.axis && o.to - o.from > thickness * 6 && (o.line - l[end]) * way > 0 && (o.line - l[end]) * way <= most)
+        .map((o) => ({ o, side: l.line > o.to ? 'to' as const : 'from' as const, gap: Math.max(l.line - o.to, o.from - l.line) }))
+        .filter(({ gap }) => gap > 0 && gap <= most)
+        .sort((p, q) => p.gap - q.gap)[0]
+      if (!other) continue
+      l[end] = other.o.line
+      other.o[other.side] = l.line
+    }
+  }
+  return result
+}
+
 /** Portas e janelas ao longo de uma parede deitada: em cada coluna, vale o que mais aparece na espessura dela. */
 function gapsAlong(mask: Mask, l: Line, thickness: number): Omit<Gap, 'axis' | 'line'>[] {
   const half = Math.max(1, l.thickness / 2)
@@ -137,18 +164,29 @@ function guessScale(gaps: Gap[], thickness: number): number {
   const byWall = USUAL_WALL / thickness
   const doors = gaps.filter((g) => g.kind === 'door' && g.to - g.from > thickness * ELONGATED_DOOR).map((g) => g.to - g.from).sort((a, b) => a - b)
   if (doors.length < 2) return byWall
-  const byDoor = USUAL_DOOR / doors[doors.length >> 1]
+  // As de vidro são bem mais largas e fariam o apartamento parecer menor do que é.
+  const common = doors.filter((d) => d <= doors[doors.length >> 2] * WIDER_DOOR)
+  const byDoor = USUAL_DOOR / common[common.length >> 1]
   return Math.max(byDoor / byWall, byWall / byDoor) <= MAX_DISAGREEMENT ? byDoor : byWall
 }
 /** Uma porta é pelo menos este tanto de vezes mais larga que a parede é grossa. */
 const ELONGATED_DOOR = 2.5
+/** Quanto uma porta comum ainda pode ser mais larga que as menores da planta. */
+const WIDER_DOOR = 1.5
 
 const at = (axis: Axis, line: number, along: number): Point => (axis === 0 ? [line, along] : [along, line])
 
-/** Tira o que não fecha nada: pedaço curto com as duas pontas soltas. */
-const isUseful = (lines: Line[], thickness: number) => (l: Line) =>
+/** Traço de ponta solta colado numa parede maior: é a mesma parede pintada duas vezes. */
+const isDouble = (lines: Line[], thickness: number, l: Line) => {
+  const isHeld = (end: number) => lines.some((o) => o.axis !== l.axis && Math.abs(o.line - end) <= 1 && l.line >= o.from - 1 && l.line <= o.to + 1)
+  return (!isHeld(l.from) || !isHeld(l.to)) && lines.some((o) => o !== l && o.axis === l.axis && o.to - o.from > l.to - l.from &&
+    Math.abs(o.line - l.line) <= thickness * 2.5 && o.from <= l.from + thickness && o.to >= l.to - thickness)
+}
+
+/** Tira o que não fecha nada: pedaço curto com as duas pontas soltas, ou parede repetida. */
+const isUseful = (lines: Line[], thickness: number) => (l: Line) => !isDouble(lines, thickness, l) && (
   l.to - l.from > thickness * 6 ||
-  (l.to - l.from > thickness && lines.some((o) => o.axis !== l.axis && l.line >= o.from - 1 && l.line <= o.to + 1 && o.line >= l.from - 1 && o.line <= l.to + 1))
+  (l.to - l.from > thickness && lines.some((o) => o.axis !== l.axis && l.line >= o.from - 1 && l.line <= o.to + 1 && o.line >= l.from - 1 && o.line <= l.to + 1)))
 
 /** Um ponto dentro de cada espaço fechado, o mais longe possível das paredes. */
 function enclosed(project: Project): Space[] {
@@ -196,43 +234,132 @@ function sidesOf(wall: Wall, along: number): [Point, Point] {
   return [[x + dy * away, y - dx * away], [x - dy * away, y + dx * away]]
 }
 
+type Railing = { wall: string; from: number; to: number }
+
+const lengthOf = (w: Wall) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1])
+
+/** Trechos da parede de fora de um espaço que são quase só vidro. */
+function railings(project: Project, spaces: Space[], space: Space): Railing[] {
+  return project.walls.flatMap((wall) => {
+    const length = lengthOf(wall)
+    const beside: number[] = []
+    for (let d = 50; d < length; d += 50) {
+      const sides = sidesOf(wall, d).map((p) => spaces.find((s) => covers(s.area, p)))
+      if (sides.includes(space) && sides.includes(undefined)) beside.push(d)
+    }
+    if (beside.length * 50 < MIN_RAILING) return []
+    const [first, last] = [beside[0], beside[beside.length - 1]]
+    const glass = project.openings.filter((o) => o.wall === wall.id && o.type === 'window')
+      .reduce((sum, o) => sum + Math.max(0, Math.min(last, o.offset + o.width) - Math.max(first, o.offset)), 0)
+    if (glass < (last - first) * RAILING_GLASS) return []
+    // O trecho vai até o meio das paredes que fecham o espaço dos dois lados.
+    const axis: Axis = wall.a[0] === wall.b[0] ? 1 : 0
+    const stops = project.walls.filter((w) => w !== wall && (w.a[0] === w.b[0]) !== (axis === 1))
+      .filter((w) => [w.a, w.b].some((p) => Math.abs(p[1 - axis] - wall.a[1 - axis]) <= wall.thickness) ||
+        Math.min(w.a[1 - axis], w.b[1 - axis]) < wall.a[1 - axis] && Math.max(w.a[1 - axis], w.b[1 - axis]) > wall.a[1 - axis])
+      .map((w) => Math.abs(w.a[axis] - wall.a[axis]))
+    const stop = (at: number) => [0, length, ...stops].sort((p, q) => Math.abs(p - at) - Math.abs(q - at))[0]
+    return [{ wall: wall.id, from: stop(first), to: stop(last) }]
+  })
+}
+
+/** Troca o trecho de vidro por uma mureta, separando-a do resto da parede. */
+function lowerRailing(project: Project, { wall: id, from, to }: Railing): Project {
+  const wall = project.walls.find((w) => w.id === id)!
+  const length = lengthOf(wall)
+  const on = (d: number): Point => [0, 1].map((i) => Math.round(wall.a[i] + ((wall.b[i] - wall.a[i]) * d) / length)) as Point
+  const parts = [[from, to], [0, from], [to, length]].filter(([p, q]) => q - p > wall.thickness)
+    .map(([p, q], i) => ({ p, q, wall: { ...wall, id: i === 0 ? id : `${id}-${i + 1}`, a: on(p), b: on(q) } }))
+  const next: Project = {
+    ...project,
+    walls: project.walls.flatMap((w) => (w === wall ? parts.map((part) => part.wall) : [w])),
+    openings: project.openings.flatMap((o) => {
+      if (o.wall !== id) return [o]
+      const middle = o.offset + o.width / 2
+      const part = parts.find(({ p, q }) => middle > p && middle < q)
+      if (!part || part.wall.id === id) return []
+      const offset = Math.max(0, o.offset - part.p)
+      return [{ ...o, wall: part.wall.id, offset, width: Math.min(o.width, part.q - part.p - offset) }]
+    }),
+  }
+  const edit = setWall(next, id, { low: true })
+  return edit.ok ? edit.project : project
+}
+
 /**
- * Varandas, e a janela por onde se passa para cada uma: um espaço menor ligado a outro por uma janela larga.
- * Na planta, a porta de vidro da varanda é desenhada como as janelas.
+ * Terraços: espaços ligados a outro por vidro. Entre os dois, é o que tem guarda-corpo; sem ele, o que não tem
+ * porta comum, e no empate, o menor. Na planta, a porta de vidro às vezes é desenhada como as janelas.
  */
-function balconies(project: Project, spaces: Space[]): { space: Space; window: string }[] {
-  const windows = project.openings.filter((o) => o.type === 'window' && o.width >= BALCONY_DOOR).sort((p, q) => q.width - p.width)
-  return windows.reduce<{ space: Space; window: string }[]>((found, o) => {
+function balconies(project: Project, spaces: Space[]): Map<Space, Railing[]> {
+  const rails = new Map(spaces.map((s) => [s, railings(project, spaces, s)]))
+  const hasDoor = (s: Space) => openingsOf(project, s.area).some((o) => o.type === 'door')
+  const found = new Map<Space, Railing[]>()
+  for (const o of project.openings.filter((o) => o.type !== 'door' && o.width >= BALCONY_DOOR).sort((p, q) => q.width - p.width)) {
     const wall = project.walls.find((w) => w.id === o.wall)!
     const [p, q] = sidesOf(wall, o.offset + o.width / 2).map((at) => spaces.find((s) => covers(s.area, at)))
-    if (!p || !q || p === q) return found
-    const space = p.size < q.size ? p : q
-    return found.some((f) => f.space === space) ? found : [...found, { space, window: o.id }]
-  }, [])
+    if (!p || !q || p === q || found.has(p) || found.has(q)) continue
+    const isIt = (test: (s: Space) => boolean) => (test(p) === test(q) ? null : test(p) ? p : q)
+    const space = isIt((s) => rails.get(s)!.length > 0) ?? isIt((s) => !hasDoor(s)) ?? (p.size < q.size ? p : q)
+    found.set(space, rails.get(space)!)
+  }
+  return found
 }
 
 /**
  * A IA não lê os nomes escritos na planta: o tipo é só um palpite pelo tamanho, para a pessoa conferir.
- * O maior espaço é a sala, os pequenos são banheiros e o resto são quartos.
+ * O maior espaço de dentro é a sala, os pequenos são banheiros e o resto são quartos.
  */
 function nameRooms(project: Project, spaces: Space[]): Project {
   const outside = balconies(project, spaces)
-  const opened: Project = {
+  // Sem porta de vidro pintada, a passagem para o terraço é a janela mais larga; as outras são janelas mesmo.
+  const passages = [...outside.keys()].flatMap((space) => {
+    const glass = openingsOf(project, space.area).filter((o) => o.type !== 'door' && o.width >= BALCONY_DOOR &&
+      sidesOf(project.walls.find((w) => w.id === o.wall)!, o.offset + o.width / 2)
+        .some((p) => spaces.some((s) => s !== space && covers(s.area, p))))
+    if (glass.some((o) => o.type === 'sliding-door')) return []
+    return glass.sort((p, q) => q.width - p.width).slice(0, 1)
+  })
+  const opened = [...outside.values()].flat().reduce(lowerRailing, {
     ...project,
-    openings: project.openings.map(({ id, wall, offset, width, ...rest }) =>
-      outside.some((b) => b.window === id)
-        ? { id, wall, offset, width, type: 'sliding-door', height: 2100, sill: 0 }
-        : ({ id, wall, offset, width, ...rest } as Opening)),
-  }
+    openings: project.openings.map((o): Opening => {
+      if (!passages.includes(o)) return o
+      const { id, wall, offset, width } = o
+      return { id, wall, offset, width, type: 'sliding-door', height: 2100, sill: 0 }
+    }),
+  })
   // Poço de ventilação não tem porta nem janela.
   const rooms = spaces.filter((s) => openingsOf(project, s.area).length > 0).sort((p, q) => q.size - p.size)
-  return rooms.reduce((current, space, i) => {
-    const type: Room['type'] = outside.some((b) => b.space === space) ? 'balcony'
-      : i === 0 ? 'living' : space.size < SMALL_ROOM ? 'bathroom' : 'bedroom'
+  const living = rooms.find((s) => !outside.has(s))
+  return rooms.reduce((current, space) => {
+    const type: Room['type'] = outside.has(space) ? 'balcony'
+      : space === living ? 'living' : space.size < SMALL_ROOM ? 'bathroom' : 'bedroom'
     const edit = addRoom(current, space.point, type)
     return edit.ok ? edit.project : current
   }, opened)
 }
+
+/** A entrada às vezes é só um vão claro, sem folha, que a IA toma por janela. É o vão de largura de porta que liga a sala a fora. */
+function findEntrance(project: Project, spaces: Space[]): Project {
+  if (project.openings.some((o) => o.type === 'door' && o.entrance)) return project
+  const living = project.rooms.find((r) => r.type === 'living')
+  const inside = living && spaces.find((s) => covers(s.area, living.point))
+  if (!inside) return project
+  const isEntrance = (o: Opening) => {
+    if (o.type !== 'window' || o.width < ENTRANCE[0] || o.width > ENTRANCE[1]) return false
+    const sides = sidesOf(project.walls.find((w) => w.id === o.wall)!, o.offset + o.width / 2)
+    return sides.some((p) => covers(inside.area, p)) && sides.some((p) => !spaces.some((s) => covers(s.area, p)))
+  }
+  const [found] = project.openings.filter(isEntrance).sort((p, q) => q.width - p.width)
+  if (!found) return project
+  const { id, wall, offset, width } = found
+  const [left] = sidesOf(project.walls.find((w) => w.id === wall)!, offset + width / 2)
+  const door: Opening = {
+    id, wall, offset, width, type: 'door', height: 2100, sill: 0, hinge: 'start', opensTo: covers(inside.area, left) ? 'left' : 'right', entrance: true,
+  }
+  return { ...project, openings: project.openings.map((o) => (o === found ? door : o)) }
+}
+/** Larguras em que um vão da sala para fora pode ser a entrada. */
+const ENTRANCE = [700, 1200]
 
 /** A leitura pronta para a pessoa conferir, ou null se não deu para achar paredes. */
 export function trace(painted: Mask): Reading | null {
@@ -261,7 +388,7 @@ export function trace(painted: Mask): Reading | null {
   const thickness = wallThickness(flat)
   const sides = [transpose(flat), flat]
   const raw = join(([0, 1] as const).flatMap((axis) => strokes(sides[axis], thickness, false).map(toLine(axis))), thickness)
-  const closed = closeCorners(closeOutline(raw, sides, thickness), thickness)
+  const closed = closeCorners(meetOutside(closeOutline(raw, sides, thickness), sides, thickness), thickness)
   const lines = closed.filter(isUseful(closed, thickness))
   if (lines.length < 3) return null
   const gaps = lines.flatMap((l) => gapsAlong(sides[l.axis], l, thickness).map((g): Gap => ({ ...g, axis: l.axis, line: l.line })))
@@ -281,10 +408,12 @@ export function trace(painted: Mask): Reading | null {
   const order = gaps.filter((g) => mm(g.to - g.from) >= MIN_OPENING)
     .sort((p, q) => (p.kind === q.kind ? q.to - q.from - (p.to - p.from) : p.kind === 'door' ? -1 : 1))
   for (const g of order) {
-    const edit = drawOpening(project, g.kind, at(g.axis, mm(g.line), mm(g.from)), at(g.axis, mm(g.line), mm(g.to)), mm(thickness))
+    const kind = g.kind === 'door' && mm(g.to - g.from) >= WIDE_DOOR ? 'sliding-door' : g.kind
+    const edit = drawOpening(project, kind, at(g.axis, mm(g.line), mm(g.from)), at(g.axis, mm(g.line), mm(g.to)), mm(thickness))
     if (edit.ok) project = edit.project
   }
-  project = nameRooms(project, enclosed(project))
+  const spaces = enclosed(project)
+  project = findEntrance(nameRooms(project, spaces), spaces)
 
   const corners: Point[] = [[0, 0], [width, 0], [width, height], [0, height]]
   return {

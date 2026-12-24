@@ -112,6 +112,35 @@ it('reconhece a varanda e a porta de vidro que leva a ela', () => {
   expect(project.openings.filter((o) => o.type === 'sliding-door')).toHaveLength(1)
 })
 
+it('terraço maior que o quarto, com guarda-corpo em parte de uma parede comprida', () => {
+  const data = new Uint8Array(400 * 300)
+  const box = (x0: number, y0: number, x1: number, y1: number, kind = WALL) => {
+    for (let y = y0; y < y1; y++) data.fill(kind, y * 400 + x0, y * 400 + x1)
+  }
+  box(20, 20, 380, 28)
+  box(20, 20, 28, 280)
+  box(372, 20, 380, 280)
+  box(20, 272, 380, 280)
+  box(20, 166, 380, 174)
+  box(246, 20, 254, 174)
+  box(20, 60, 28, 105, DOOR)
+  box(246, 60, 254, 105, DOOR)
+  box(80, 166, 190, 174, DOOR) // larga demais para ser de abrir
+  box(275, 166, 355, 174, DOOR)
+  box(28, 272, 372, 280, WINDOW)
+  box(372, 174, 380, 272, WINDOW) // a mesma parede continua cheia no quarto
+  const { project } = trace({ width: 400, height: 300, data })!
+  expect(project.rooms.map((r) => r.type).sort()).toEqual(['balcony', 'bedroom', 'living'])
+  expect(project.openings.map((o) => o.type).sort()).toEqual(['door', 'door', 'sliding-door', 'sliding-door'])
+  const low = project.walls.filter((w) => w.height !== undefined)
+  expect(low.map((w) => w.height)).toEqual([1100, 1100])
+  // O quarto e o lado esquerdo do terraço continuam com parede até o teto.
+  const balcony = project.rooms.find((r) => r.type === 'balcony')!.point
+  expect(low.every((w) => w.a[1] > balcony[1] - 2000 && w.b[1] > balcony[1] - 2000)).toBe(true)
+  expect(looseEnds(project)).toEqual([])
+  expect(planIssues(finishPlan(project, {}))).toEqual([])
+})
+
 it('conserta sobra na quina, divisória que não alcança a parede e buraco na parede de fora', () => {
   const data = new Uint8Array(300 * 260)
   const box = (x0: number, y0: number, x1: number, y1: number, kind = WALL) => {
@@ -142,4 +171,39 @@ it('imagem sem planta não vira planta nenhuma', () => {
   const empty: Mask = { width: 60, height: 60, data: new Uint8Array(3600) }
   expect(trace(empty)).toBeNull()
   expect(trace(warp({ ...empty, data: empty.data.map((_, i) => (i % 60 < 30 && i < 1200 ? WALL : 0)) }, 60, 60, (x, y) => [x, y]))).toBeNull()
+})
+
+describe('o que a pintura deixa pela metade', () => {
+  const drawn = (boxes: [x0: number, y0: number, x1: number, y1: number, kind?: number][]) => {
+    const data = new Uint8Array(400 * 340)
+    for (const [x0, y0, x1, y1, kind = WALL] of boxes) for (let y = y0; y < y1; y++) data.fill(kind, y * 400 + x0, y * 400 + x1)
+    return trace({ width: 400, height: 340, data })!.project
+  }
+  /** Sala grande em cima e um terraço de 60 pontos embaixo, com guarda-corpo de vidro até `glassEnd`. */
+  const withTerrace = (glassEnd: number, sideEnd: number) => drawn([
+    [20, 20, 380, 28], [20, 20, 28, 308], [372, 20, 380, sideEnd], [20, 240, 380, 248], [100, 240, 220, 248, WINDOW],
+    [250, 20, 258, 248], [250, 100, 258, 145, DOOR], [20, 300, glassEnd, 308, WINDOW],
+    [60, 20, 110, 28, WINDOW],
+  ])
+
+  it('fecha a quina do terraço que não foi pintada', () => {
+    const project = withTerrace(330, 248)
+    expect(looseEnds(project)).toEqual([])
+    expect(project.rooms.map((r) => r.type)).toContain('balcony')
+    expect(project.rooms).toHaveLength(3)
+  })
+
+  it('usa como entrada o vão com largura de porta que liga a sala a fora', () => {
+    const entrance = withTerrace(380, 308).openings.filter((o) => o.type === 'door' && o.entrance)
+    expect(entrance).toHaveLength(1)
+    expect(entrance[0].width).toBeGreaterThan(700)
+  })
+
+  it('não repete a parede pintada em dobro', () => {
+    const boxes: Parameters<typeof drawn>[0] = [
+      [20, 20, 380, 28], [20, 20, 28, 308], [372, 20, 380, 308], [20, 300, 380, 308], [200, 20, 208, 308], [200, 100, 208, 145, DOOR],
+      [60, 20, 105, 28, DOOR],
+    ]
+    expect(drawn([...boxes, [20, 288, 90, 293]]).walls).toHaveLength(drawn(boxes).walls.length)
+  })
 })

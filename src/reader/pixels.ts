@@ -1,5 +1,5 @@
 /** Lado, em pontos, da imagem quadrada com que a IA foi treinada. */
-export const SIDE = 512
+export const SIDE = 768
 
 /** Imagem em RGBA, como o canvas a entrega. */
 export type Pixels = { width: number; height: number; data: Uint8ClampedArray }
