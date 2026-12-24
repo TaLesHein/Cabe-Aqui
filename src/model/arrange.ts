@@ -25,6 +25,8 @@ const STEP = 100
 /** Quantas combinações seguem de uma peça para a outra, e quantas delas com a peça principal no mesmo lugar. */
 const BEAM = 80
 const BEAM_PER_PLACE = 4
+/** Depois da primeira peça ainda não se sabe quais combinações prestam, então seguem mais. */
+const FIRST_BEAM = 240
 /** Peças a menos disto uma da outra contam como no mesmo lugar. */
 const SAME_PLACE = 300
 const MAX_LAYOUTS = 5
@@ -32,8 +34,8 @@ const MAX_LAYOUTS = 5
 const WORST_LOSS = 450
 /** Metade da passagem confortável, de 50 cm. Se nada servir, aceita o mínimo por onde o corpo passa. */
 const COMFORT_RADIUS = 250
-/** Espaço em volta de quem começa a caminhar pelo botão do cômodo. */
-const STANDING = 260
+/** Um canto com este espaço em volta conta como lugar para ficar de pé. Tem folga para o que a grade não vê entre duas casas. */
+const STANDING = 210
 const CELL = 100
 const BESIDE_BED = 500
 
@@ -44,7 +46,8 @@ type Zone = { shape: Point[]; dir: Point; depth: number; cost: number; allows?: 
 type Placed = { item: Furniture; footprint: Point[] }
 /** Um lugar possível para uma peça, com o que vem junto dela (a cadeira da mesa). `insteadOf` é a peça preferida, que não coube. */
 type Spot = { placed: Placed[]; zones: Zone[]; score: number; insteadOf?: string }
-type State = { groups: Placed[][]; zones: Zone[]; score: number; leftOut: string[] }
+/** `fixed` são os móveis dos cômodos abertos para este, que já estão no lugar. */
+type State = { fixed: Placed[]; groups: Placed[][]; zones: Zone[]; score: number; leftOut: string[] }
 /** Uma peça da lista: os lugares possíveis, que podem depender do que já foi posto. */
 type Piece = {
   name: string
@@ -57,9 +60,11 @@ type Space = {
   project: Project
   room: Room
   area: Area
+  /** O piso sem as divisas: por ele se anda da cozinha para a sala ou para a área de serviço. */
+  floor: Area
   faces: Face[]
   pieces: WallPiece[]
-  owns: (point: Point, slack?: number) => boolean
+  owns: (point: Point) => boolean
 }
 
 const distanceBetween = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1])
@@ -78,12 +83,13 @@ function spaceOf(project: Project, room: Room): Space | null {
   if (!area) return null
   // Sala e cozinha sem parede entre elas: cada uma fica com o que está mais perto do seu ponto.
   const sharing = project.rooms.filter((r) => r.id !== room.id && covers(area, r.point))
-  const owns = (p: Point, slack = 0) => {
-    const mine = distanceBetween(p, room.point) - slack
+  const owns = (p: Point) => {
+    const mine = distanceBetween(p, room.point)
     return covers(area, p) && sharing.every((r) => distanceBetween(p, r.point) >= mine)
   }
   const pieces = project.walls.flatMap((w) => wallPieces(w, project)).filter((p) => touchesArea(area, p.footprint))
-  return { project, room, area, owns, pieces, faces: facesOf(project, owns) }
+  const floor = freeArea({ ...project, dividers: [] }, room.point) ?? area
+  return { project, room, area, floor, owns, pieces, faces: facesOf(project, owns) }
 }
 
 function facesOf(project: Project, owns: Space['owns']): Face[] {
@@ -122,11 +128,11 @@ function placeAt(space: Space, face: Pick<Face, 'wall' | 'side'>, offset: number
 }
 
 /** Se a peça cabe na casa vazia: dentro do cômodo, sem invadir parede nem atrapalhar porta ou janela. */
-function fits({ project, owns, pieces }: Space, { item, footprint }: Placed, slack = 0): boolean {
+function fits({ project, owns, pieces }: Space, { item, footprint }: Placed): boolean {
   const wall = project.walls.find((w) => w.id === item.wall)!
   if (topOf(item) > (wall.height ?? project.ceilingHeight)) return false
   const center = centerOf(footprint)
-  if (!footprint.every((p) => owns(add(p, direction(p, center), 5), slack))) return false
+  if (!footprint.every((p) => owns(add(p, direction(p, center), 5)))) return false
   if (hitsWall(item, footprint, pieces)) return false
   if (item.type === 'rug') return true
   return project.openings.every((o) => !openingConflict(item, footprint, o, project.walls.find((w) => w.id === o.wall)!))
@@ -171,7 +177,7 @@ function offsets({ from, to }: Face, width: number, step: number): number[] {
 }
 const isCorner = ({ from, to }: Face, offset: number, width: number) => offset - from < 5 || to - offset - width < 5
 
-const along = (space: Space, width: number, make: (face: Face, offset: number) => Spot | null, faces = space.faces, step = STEP): Spot[] =>
+const along = (space: Space, width: number, make: (face: Face, offset: number) => Spot | Spot[] | null, faces = space.faces, step = STEP): Spot[] =>
   faces.flatMap((face) => offsets(face, width, step).flatMap((offset) => make(face, offset) ?? []))
 
 // ---------- As peças ----------
@@ -342,11 +348,18 @@ function diningTable(space: Space): Piece {
   const CHAIR = 420
   /** Quanto a cadeira sai para fora da mesa. */
   const PULLED = 250
-  /** A mesa costuma ficar na passagem da sala para a cozinha, então pode entrar um pouco nela. */
-  const BETWEEN_ROOMS = 1500
   const kitchen = space.project.rooms.find((r) => r.type === 'kitchen')
+  // A mesa costuma ficar na passagem da sala para a cozinha. Se as duas são abertas, vale o espaço delas inteiro:
+  // a divisa entre elas é só o ponto que a pessoa tocou, e não pode decidir se a mesa cabe.
+  const open = space.project.rooms.filter((r) => covers(space.area, r.point))
+  const owns = (p: Point) => {
+    if (!covers(space.area, p)) return false
+    const nearest = open.reduce((a, b) => (distanceBetween(p, a.point) <= distanceBetween(p, b.point) ? a : b))
+    return nearest.type === 'living' || nearest.type === 'kitchen'
+  }
+  const shared: Space = open.length > 1 ? { ...space, owns, faces: facesOf(space.project, owns) } : space
   // Onde a parede acaba, a mesa pode passar um pouco da ponta dela: a cadeira fica no espaço aberto.
-  const faces = space.faces.map((f) => ({ ...f, from: f.from - PULLED, to: f.to + PULLED }))
+  const faces = shared.faces.map((f) => ({ ...f, from: f.from - PULLED, to: f.to + PULLED }))
   const all = [{ depth: 1100, rows: [220, 660], score: 480 }, { depth: 700, rows: [220], score: 380 }].flatMap(({ depth, rows, score }) =>
     along(space, WIDTH, (face, offset) => {
       const table = placeAt(space, face, offset, { type: 'dining-table', name: 'Mesa de jantar', width: WIDTH, depth, height: 750 })
@@ -356,10 +369,12 @@ function diningTable(space: Space): Piece {
           width: CHAIR, depth: 450, height: 850, distance, facing,
         })))
       const placed = [table, ...chairs]
-      if (!placed.every((p) => fits(space, p, BETWEEN_ROOMS))) return null
+      if (!placed.every((p) => fits(shared, p))) return null
       const behind = beside(space, table, PULLED + 300, 100)
       const far = kitchen ? Math.min(100, distanceBetween(centerOf(table.footprint), kitchen.point) / 50) : 0
-      return { placed, zones: behind, score: score - far - wallCost(space, behind) }
+      // `faces` foi esticada: o que passa da ponta de verdade fica sem apoio.
+      const loose = Math.max(0, face.from + PULLED - offset, offset + WIDTH - (face.to - PULLED))
+      return { placed, zones: behind, score: score - far - loose / 5 - wallCost(space, behind) }
     }, faces, STEP / 2))
   return { name: 'Mesa de jantar', spots: () => all }
 }
@@ -375,15 +390,205 @@ function wishes(space: Space, isMaster: boolean): Piece[] {
       return [sofaAndTv(space), rug(space), diningTable(space)]
     case 'office':
       return [desk(space)]
-    default:
+    case 'kitchen': {
+      // Sem área de serviço na planta, a lavadora tenta um lugar na cozinha.
+      const hasLaundry = space.project.rooms.some((r) => r.type === 'laundry')
+      return [counter(space), fridge(space), ...(hasLaundry ? [] : [washer(space)])]
+    }
+    case 'laundry':
+      return [washer(space), laundrySink(space), laundryCabinet(space)]
+    case 'bathroom':
+      return [shower(space), toilet(space), vanity(space)]
+    case 'balcony':
       return []
   }
+}
+
+/** Em casa com dois banheiros, o nome diz de qual deles é a peça. */
+const ofRoom = ({ project, room }: Space) =>
+  project.rooms.filter((r) => r.type === room.type).length > 1 ? ` (${room.name})` : ''
+
+const wallCabinet = (space: Space, face: Pick<Face, 'wall' | 'side'>, over: string, offset: number, width: number, elevation: number, height: number) =>
+  placeAt(space, face, offset, {
+    type: 'wall-cabinet', id: `${space.room.id}-aereo-${over}`, name: `Armário sobre ${over}${ofRoom(space)}`, width, depth: 350, height, elevation,
+  })
+
+/** Fogão e bancada com pia lado a lado, com o que vai em cima deles. O que taparia uma janela não entra. */
+function counter(space: Space): Piece {
+  const [STOVE, GAP] = [510, 10]
+  const name = `Bancada com pia${ofRoom(space)}`
+  const all = [2000, 1800, 1600, 1400, 1200, 1000, 800].flatMap((width) =>
+    along(space, STOVE + GAP + width, (face, start) => {
+      return [true, false].flatMap((stoveFirst): Spot[] => {
+        const stoveAt = stoveFirst ? start : start + width + GAP
+        const sinkAt = stoveFirst ? start + STOVE + GAP : start
+        const sink = placeAt(space, face, sinkAt, { type: 'sink-cabinet', name, width, depth: 600, height: 900 })
+        const stove = placeAt(space, face, stoveAt, { type: 'stove', name: `Fogão 4 bocas${ofRoom(space)}`, width: STOVE, depth: 600, height: 900 })
+        if (!fits(space, sink) || !fits(space, stove)) return []
+        const above = [
+          placeAt(space, face, stoveAt, { type: 'hood', name: `Depurador${ofRoom(space)}`, width: STOVE, depth: 480, height: 120, elevation: 1600 }),
+          wallCabinet(space, face, 'o fogão', stoveFirst ? stoveAt : stoveAt - GAP, STOVE + GAP, 1720, 480),
+          wallCabinet(space, face, 'a pia', sinkAt, width, 1500, 700),
+        ].filter((p) => fits(space, p))
+        const zones = [front(space, sink, 150), front(space, stove, 150)]
+        const score = 900 + width / 10 + above.length * 25 + (isCorner(face, start, STOVE + GAP + width) ? 30 : 0)
+        return [{ placed: [sink, stove, ...above], zones, score: score - wallCost(space, zones) }]
+      })
+    }))
+  return { name, spots: () => all }
+}
+
+/** Distância livre entre duas peças da mesma parede; null se estão em paredes diferentes. */
+const gapBetween = ({ item: a }: Placed, { item: b }: Placed) =>
+  a.wall === b.wall && a.side === b.side ? Math.max(a.offset - b.offset - b.width, b.offset - a.offset - a.width) : null
+
+function fridge(space: Space): Piece {
+  /** Folga dos lados e atrás, para o calor sair. */
+  const AIR = 30
+  const WIDTH = 620
+  const name = `Geladeira${ofRoom(space)}`
+  const all = along(space, WIDTH + AIR * 2, (face, start) => {
+    const placed = placeAt(space, face, start + AIR, { type: 'fridge', name, width: WIDTH, depth: 650, height: 1740, distance: AIR })
+    if (!fits(space, placed)) return null
+    const cabinet = wallCabinet(space, face, 'a geladeira', start, WIDTH + AIR * 2, 1850, 350)
+    const zones = [front(space, placed, 150)]
+    const score = 600 + (isCorner(face, start, WIDTH + AIR * 2) ? 30 : 0) - wallCost(space, zones)
+    return { placed: fits(space, cabinet) ? [placed, cabinet] : [placed], zones, score }
+  }, space.faces, STEP / 2)
+  return {
+    name,
+    spots: (state) => {
+      const sink = find(state, 'sink-cabinet')
+      const stove = find(state, 'stove')
+      if (!sink || !stove) return all
+      const { item } = sink
+      // Encostada na ponta da bancada, em vez de no múltiplo de 5 cm mais próximo.
+      const face = { wall: wallOf(space, item), side: item.side }
+      const snug = [item.offset + item.width + AIR, item.offset - AIR - WIDTH].flatMap((offset): Spot[] => {
+        const placed = placeAt(space, face, offset, { type: 'fridge', name, width: WIDTH, depth: 650, height: 1740, distance: AIR })
+        if (!fits(space, placed)) return []
+        const cabinet = wallCabinet(space, face, 'a geladeira', offset - AIR, WIDTH + AIR * 2, 1850, 350)
+        const zones = [front(space, placed, 150)]
+        return [{ placed: fits(space, cabinet) ? [placed, cabinet] : [placed], zones, score: 600 - wallCost(space, zones) }]
+      })
+      return [...snug, ...all].map((spot) => {
+        const [main] = spot.placed
+        const far = Math.min(150, distanceBetween(centerOf(main.footprint), centerOf(sink.footprint)) / 20)
+        const toSink = gapBetween(main, sink)
+        const toStove = gapBetween(main, stove)
+        const joined = toSink !== null && toSink >= 0 && toSink <= AIR + 5 ? 120 : 0
+        const hot = toStove !== null && toStove < 200 ? 80 : 0
+        return { ...spot, score: spot.score - far + joined - hot }
+      })
+    },
+  }
+}
+
+function washer(space: Space): Piece {
+  const name = `Lavadora${ofRoom(space)}`
+  const all = along(space, 650, (face, offset) => {
+    const placed = placeAt(space, face, offset, { type: 'washer', name, width: 650, depth: 680, height: 1050 })
+    if (!fits(space, placed)) return null
+    const zones = [front(space, placed, 120)]
+    return { placed: [placed], zones, score: 500 + (isCorner(face, offset, 650) ? 50 : 0) - wallCost(space, zones) }
+  }, space.faces, STEP / 2)
+  return { name, spots: () => all }
+}
+
+function laundrySink(space: Space): Piece {
+  const name = `Tanque${ofRoom(space)}`
+  const all = along(space, 500, (face, offset) => {
+    const placed = placeAt(space, face, offset, { type: 'laundry-sink', name, width: 500, depth: 500, height: 850 })
+    if (!fits(space, placed)) return null
+    const zones = [front(space, placed, 120)]
+    return { placed: [placed], zones, score: 400 + (isCorner(face, offset, 500) ? 30 : 0) - wallCost(space, zones) }
+  }, space.faces, STEP / 2)
+  return { name, spots: () => all }
+}
+
+/** Armário em cima da lavadora, do tanque ou dos dois, se estiverem lado a lado. */
+function laundryCabinet(space: Space): Piece {
+  return {
+    name: 'Armário',
+    optional: true,
+    spots: (state) => {
+      const below = state.groups.map(([main]) => main).filter((p) => p.item.type === 'washer' || p.item.type === 'laundry-sink')
+      const spans = below.map(({ item }) => ({ item, from: item.offset, to: item.offset + item.width }))
+      const gap = below.length === 2 ? gapBetween(below[0], below[1]) : null
+      if (gap !== null && gap < 200) {
+        spans.push({ item: below[0].item, from: Math.min(...spans.map((s) => s.from)), to: Math.max(...spans.map((s) => s.to)) })
+      }
+      return spans.flatMap(({ item, from, to }): Spot[] => {
+        const face = { wall: wallOf(space, item), side: item.side }
+        const placed = wallCabinet(space, face, to - from > 700 ? 'a lavadora e o tanque' : item.type === 'washer' ? 'a lavadora' : 'o tanque', from, to - from, 1600, 600)
+        return fits(space, placed) ? [{ placed: [placed], zones: [], score: (to - from) / 20 }] : []
+      })
+    },
+  }
+}
+
+/** Box no canto. Onde a parede é curta, vai de uma ponta à outra dela, só com o vidro da frente. */
+function shower(space: Space): Piece {
+  const name = `Box${ofRoom(space)}`
+  const door = space.project.openings.filter(isDoor).flatMap((o) => {
+    const wall = space.project.walls.find((w) => w.id === o.wall)!
+    const middle = add(wall.a, direction(wall.a, wall.b), o.offset + o.width / 2)
+    return touchesArea(space.area, [middle]) ? [middle] : []
+  })[0]
+  const all = space.faces.flatMap((face) => {
+    const whole = face.to - face.from
+    const widths = whole >= 800 && whole <= 1400 ? [whole] : []
+    return [...widths, 900, 800].filter((w) => w <= whole).flatMap((width) =>
+      [900, 800].flatMap((depth) =>
+        [face.from, face.to - width].flatMap((offset): Spot[] => {
+          const isWhole = whole - width < 5
+          const dir = direction(face.wall.a, face.wall.b)
+          // Do ponto de vista de quem olha o box de frente.
+          const open = offset === face.from ? dir : flip(dir)
+          const glassSide = isWhole ? undefined : dot(open, leftOf(flip(face.out))) > 0 ? 'left' : 'right'
+          const placed = placeAt(space, face, offset, { type: 'shower', name, width, depth, height: 1900, ...(glassSide && { glassSide }) })
+          if (!fits(space, placed)) return []
+          const zones = [front(space, placed, 120, 500)]
+          const far = door ? Math.min(100, distanceBetween(centerOf(placed.footprint), door) / 25) : 0
+          return [{ placed: [placed], zones, score: 700 + far + (isWhole ? 60 : 0) + depth / 20 - wallCost(space, zones) }]
+        })))
+  })
+  return { name, spots: () => all }
+}
+
+function toilet(space: Space): Piece {
+  const WIDTH = 370
+  const name = `Vaso sanitário${ofRoom(space)}`
+  const all = along(space, WIDTH, (face, offset) => {
+    const placed = placeAt(space, face, offset, { type: 'toilet', name, width: WIDTH, depth: 650, height: 780 })
+    if (!fits(space, placed)) return null
+    const zones = [front(space, placed, 150), ...beside(space, placed, 150, 80)]
+    return { placed: [placed], zones, score: 600 - wallCost(space, zones.slice(0, 1)) - wallCost(space, zones.slice(1, 2)) - wallCost(space, zones.slice(2)) }
+  }, space.faces, STEP / 2)
+  return { name, spots: () => all }
+}
+
+function vanity(space: Space): Piece {
+  const name = `Gabinete do banheiro${ofRoom(space)}`
+  const all = [[800, 400], [700, 400], [600, 400], [500, 380], [400, 350]].flatMap(([width, depth]) =>
+    along(space, width, (face, offset) => {
+      const placed = placeAt(space, face, offset, { type: 'vanity', name, width, depth, height: 850 })
+      if (!fits(space, placed)) return null
+      const mirror = placeAt(space, face, offset, { type: 'mirror', name: `Espelho${ofRoom(space)}`, width, depth: 20, height: 800, elevation: 1050 })
+      const hasMirror = fits(space, mirror)
+      const zones = [front(space, placed, 150)]
+      return {
+        placed: hasMirror ? [placed, mirror] : [placed], zones,
+        score: 400 + width / 5 + (hasMirror ? 80 : 0) + (isCorner(face, offset, width) ? 20 : 0) - wallCost(space, zones),
+      }
+    }, space.faces, STEP / 2))
+  return { name, spots: () => all }
 }
 
 // ---------- A busca ----------
 
 function extend(state: State, spot: Spot): State | null {
-  const before = state.groups.flat()
+  const before = [...state.fixed, ...state.groups.flat()]
   if (spot.placed.some((p) => before.some((q) => clash(p, q)))) return null
   let score = state.score + spot.score
   for (const p of spot.placed) {
@@ -399,15 +604,16 @@ function extend(state: State, spot: Spot): State | null {
 /**
  * As continuações de uma combinação que ainda podem passar em `keepBest`. A nota do lugar só cai ao juntar
  * com o resto, então, em ordem de nota, dá para parar assim que nem o lugar vazio alcançaria as já achadas.
+ * As que trancam a passagem saem já aqui: no fim, elas teriam tomado a vaga das que servem.
  */
-function extensions(state: State, spots: Spot[]): State[] {
+function extensions(state: State, spots: Spot[], canPass: (state: State) => boolean): State[] {
   const best: State[] = []
   const isFirst = state.groups.length === 0
   for (const spot of [...spots].sort((p, q) => q.score - p.score)) {
     const isFull = !isFirst && best.length === BEAM_PER_PLACE
     if (isFull && state.score + spot.score <= best[BEAM_PER_PLACE - 1].score) break
     const next = extend(state, spot)
-    if (!next) continue
+    if (!next || (isFull && next.score <= best[BEAM_PER_PLACE - 1].score) || !canPass(next)) continue
     best.push(next)
     if (isFirst) continue
     best.sort((p, q) => q.score - p.score)
@@ -417,15 +623,18 @@ function extensions(state: State, spots: Spot[]): State[] {
 }
 
 const mainPlace = (state: State) => {
-  const main = state.groups.flat()[0]?.item
-  return main ? `${main.wall} ${main.side} ${Math.round(main.offset / SAME_PLACE)}` : ''
+  const [main, next] = state.groups.flat().map((p) => p.item)
+  if (!main) return ''
+  // A largura da bancada e o lado do fogão decidem onde a geladeira cabe: cada versão conta como outro lugar.
+  const version = main.type === 'sink-cabinet' ? `${main.width} ${next.offset < main.offset}` : ''
+  return `${main.wall} ${main.side} ${Math.round(main.offset / SAME_PLACE)} ${version}`
 }
 
 /**
  * As melhores, sem deixar que um lugar só tome todas as vagas. O melhor lugar do sofá pode ser
  * justamente o que não deixa espaço para a mesa, e isso só se descobre na peça seguinte.
  */
-function keepBest(states: State[]): State[] {
+function keepBest(states: State[], size = BEAM): State[] {
   const count = new Map<string, number>()
   return states
     .sort((p, q) => q.score - p.score)
@@ -434,8 +643,13 @@ function keepBest(states: State[]): State[] {
       count.set(place, (count.get(place) ?? 0) + 1)
       return count.get(place)! <= BEAM_PER_PLACE
     })
-    .slice(0, BEAM)
+    .slice(0, size)
 }
+
+/** Peças em que a pessoa precisa conseguir chegar à frente. */
+const USED: Furniture['type'][] = [
+  'bed', 'wardrobe', 'desk', 'sofa', 'sink-cabinet', 'stove', 'fridge', 'washer', 'laundry-sink', 'shower', 'toilet', 'vanity',
+]
 
 /**
  * Se dá para andar no cômodo mobiliado: de uma porta a todas as outras, e até a frente de cada peça,
@@ -443,74 +657,114 @@ function keepBest(states: State[]): State[] {
  * O piso vira uma grade, e a pessoa se espalha por ela a partir da primeira porta.
  */
 function walker(space: Space) {
-  const solid = obstacles({ ...space.project, furniture: [] }, {}).filter((p) => touchesArea(space.area, p))
-  const { minX, maxX, minY, maxY } = boundsOf(space.area.flat())
+  const area = space.floor
+  const solid = obstacles({ ...space.project, furniture: [] }, {}).filter((p) => touchesArea(area, p))
+  const { minX, maxX, minY, maxY } = boundsOf(area.flat())
   const columns = Math.ceil((maxX - minX) / CELL)
   const rows = Math.ceil((maxY - minY) / CELL)
   const cells = Array.from({ length: columns * rows }, (_, i): Point =>
     [minX + ((i % columns) + 0.5) * CELL, minY + (Math.floor(i / columns) + 0.5) * CELL])
-  const room = cells.map((p) => (covers(space.area, p) ? clearance(p, solid) : -1))
+  const room = Float64Array.from(cells, (p) => (covers(area, p) ? clearance(p, solid) : -1))
   const doors = space.project.openings.filter(isDoor).flatMap((o) => {
     const wall = space.project.walls.find((w) => w.id === o.wall)!
     const dir = direction(wall.a, wall.b)
     const middle = add(wall.a, dir, o.offset + (o.type === 'sliding-door' ? o.width / 4 : o.width / 2))
     return [leftOf(dir), flip(leftOf(dir))]
       .map((out) => add(middle, out, wall.thickness / 2 + COMFORT_RADIUS + CELL))
-      .filter((p) => covers(space.area, p))
+      .filter((p) => covers(area, p))
   })
 
-  // A mesma peça no mesmo lugar aparece em muitas combinações: a distância até ela só se calcula uma vez.
-  const distances = new Map<Placed, number[]>()
-  const distanceTo = (p: Placed) => {
-    let known = distances.get(p)
-    if (!known) distances.set(p, (known = cells.map((cell, i) => (room[i] < BODY_RADIUS ? -1 : clearance(cell, [p.footprint])))))
-    return known
+  /** As casas da grade em que se cabe de pé, a até `margin` da caixa em volta dos pontos. */
+  const cellsNear = (points: Point[], margin: number): number[] => {
+    const box = boundsOf(points)
+    const column = (x: number) => Math.max(0, Math.min(columns, Math.round((x - minX) / CELL)))
+    const row = (y: number) => Math.max(0, Math.min(rows, Math.round((y - minY) / CELL)))
+    const found: number[] = []
+    for (let r = row(box.minY - margin); r < row(box.maxY + margin); r++) {
+      for (let c = column(box.minX - margin); c < column(box.maxX + margin); c++) {
+        if (room[r * columns + c] >= BODY_RADIUS) found.push(r * columns + c)
+      }
+    }
+    return found
+  }
+  const atDoors = doors.map((door) => cellsNear([door], CELL * 2).filter((i) => distanceBetween(cells[i], door) < CELL * 1.5))
+
+  /** Onde a pessoa fica para usar a peça; null para as que não se usam de perto. */
+  const useOf = (p: Placed) => {
+    const { item } = p
+    if (!USED.includes(item.type)) return null
+    const zones = item.type === 'bed'
+      ? beside(space, p, BESIDE_BED, 0).map((z) => z.shape)
+      : [frontZone(item, wallOf(space, item), item.type === 'desk' ? 1100 : 600)]
+    return cellsNear(zones.flat(), 0).filter((i) => covers(zones, cells[i]))
+  }
+  // A mesma peça no mesmo lugar aparece em muitas combinações: o que depende só dela se calcula uma vez.
+  const known = new Map<string, { near: [cell: number, distance: number][]; use: number[] | null }>()
+  const about = (p: Placed) => {
+    const { type, wall, side, offset, width, depth, distance, elevation } = p.item
+    const place = [type, wall, side, offset, width, depth, distance, elevation].join()
+    let facts = known.get(place)
+    if (!facts) {
+      const isBlocking = p.item.elevation < 1800 && p.item.height > 50
+      // Mais longe que isto, a peça não muda nada para quem passa.
+      const near = isBlocking ? cellsNear(p.footprint, STANDING + CELL) : []
+      known.set(place, (facts = { near: near.map((i) => [i, clearance(cells[i], [p.footprint])]), use: useOf(p) }))
+    }
+    return facts
   }
 
-  return (placed: Placed[], radius: number): boolean => {
-    const blocking = placed.filter((p) => p.item.elevation < 1800 && p.item.height > 50)
-    const fields = blocking.map(distanceTo)
-    const around = room.map((own, i) => {
-      let nearest = own
-      for (const f of fields) if (f[i] < nearest) nearest = f[i]
-      return nearest
-    })
-    const free = around.map((s) => s >= radius)
-    const near = (target: Point) => cells.flatMap((p, i) => (free[i] && distanceBetween(p, target) < CELL * 1.5 ? [i] : []))
-    const targets = doors.map(near)
-    for (const { item } of placed) {
-      if (!['bed', 'wardrobe', 'desk', 'sofa'].includes(item.type)) continue
-      const wall = wallOf(space, item)
-      const zones = item.type === 'bed'
-        ? beside(space, { item, footprint: [] }, BESIDE_BED, 0).map((z) => z.shape)
-        : [frontZone(item, wall, item.type === 'desk' ? 1100 : 600)]
-      targets.push(cells.flatMap((p, i) => (free[i] && covers(zones, p) ? [i] : [])))
-    }
+  /** Com `isPartial`, ainda faltam peças: um canto fechado pode vir a ser ocupado por uma delas. */
+  return (placed: Placed[], radius: number, isPartial = false): boolean => {
+    const facts = placed.map(about)
+    const around = room.slice()
+    for (const { near } of facts) for (const [i, distance] of near) if (distance < around[i]) around[i] = distance
+    const isFree = (i: number) => around[i] >= radius
+    const targets = [...atDoors, ...facts.flatMap((f) => (f.use ? [f.use] : []))].map((t) => t.filter(isFree))
     if (targets.length === 0) return true
     if (targets.some((t) => t.length === 0)) return false
-    const reached = new Set([targets[0][0]])
-    for (const i of reached) {
-      const x = i % columns
-      for (const n of [x > 0 ? i - 1 : -1, x < columns - 1 ? i + 1 : -1, i - columns, i + columns]) if (free[n]) reached.add(n)
+    const reached = new Uint8Array(cells.length)
+    const queue = [targets[0][0]]
+    reached[queue[0]] = 1
+    const visit = (i: number) => {
+      if (reached[i] || !(around[i] >= radius)) return
+      reached[i] = 1
+      queue.push(i)
     }
-    return targets.every((t) => t.some((i) => reached.has(i))) && around.every((s, i) => s < STANDING || reached.has(i))
+    for (let k = 0; k < queue.length; k++) {
+      const i = queue[k]
+      const x = i % columns
+      if (x > 0) visit(i - 1)
+      if (x < columns - 1) visit(i + 1)
+      visit(i - columns)
+      visit(i + columns)
+    }
+    return targets.every((t) => t.some((i) => reached[i])) && (isPartial || around.every((s, i) => s < STANDING || reached[i] === 1))
   }
 }
 
+type Walker = ReturnType<typeof walker>
+/** Uma arrumação antes de virar resultado, ainda com os contornos das peças. */
+type Option = { placed: Placed[]; leftOut: string[] }
+
 const TIGHT_PASSAGE = 200
 
-function layoutsOf(space: Space, isMaster: boolean): Layout[] {
+function optionsOf(space: Space, isMaster: boolean, fixed: Placed[], canWalkWith: Walker): Option[] {
   const pieces = wishes(space, isMaster)
   if (pieces.length === 0) return []
-  let states: State[] = [{ groups: [], zones: [], score: 0, leftOut: [] }]
+  const canWalk = (placed: Placed[], radius: number) => canWalkWith([...fixed, ...placed], radius)
+  const canPass = (state: State) => canWalkWith([...fixed, ...state.groups.flat()], BODY_RADIUS, true)
+  let states: State[] = [{
+    fixed, groups: [], score: 0, leftOut: [],
+    // Quem chega depois respeita o espaço de uso de quem já está: a mesa não encosta na pia.
+    zones: fixed.filter((p) => frontSpace(p.item) > 0).map((p) => front(space, p, 150)),
+  }]
   for (const piece of pieces) {
     states = keepBest(states.flatMap((state) => [
       { ...state, leftOut: piece.optional ? state.leftOut : [...state.leftOut, piece.name] },
-      ...extensions(state, piece.spots(state)),
-    ]))
+      ...extensions(state, piece.spots(state), canPass),
+    ]), piece === pieces[0] ? FIRST_BEAM : BEAM)
   }
 
-  const canWalk = walker(space)
   const good = states.flatMap((state) => {
     const placed = state.groups.flat()
     if (!canWalk(placed, BODY_RADIUS)) return []
@@ -518,10 +772,10 @@ function layoutsOf(space: Space, isMaster: boolean): Layout[] {
   })
   if (good.length === 0) {
     // Nenhuma combinação deixa passar: tira a peça menos importante até deixar.
-    const { groups, leftOut } = states[0]
+    const [groups, leftOut] = [[...states[0].groups], [...states[0].leftOut]]
     const names = new Map(groups.map((g) => [g, g[0].item.name]))
     while (groups.length && !canWalk(groups.flat(), BODY_RADIUS)) leftOut.push(names.get(groups.pop()!)!)
-    good.push(states[0])
+    good.push({ ...states[0], groups, leftOut })
   }
   good.sort((p, q) => q.score - p.score)
 
@@ -530,23 +784,65 @@ function layoutsOf(space: Space, isMaster: boolean): Layout[] {
   return good
     .filter((state) => {
       const main = state.groups.filter((g) => !['nightstand', 'tv', 'rug'].includes(g[0].item.type)).slice(0, 2)
-      const key = main.map((g) => `${g[0].item.type} ${g[0].item.wall} ${g[0].item.side}`).join()
+      const key = main.map(([{ item }, next]) => {
+        // Na mesma parede, trocar o fogão de lado com a pia também conta.
+        const isMirrored = item.type === 'sink-cabinet' && next.item.offset < item.offset
+        return `${item.type} ${item.wall} ${item.side} ${isMirrored}`
+      }).join()
       const isWorse = state.leftOut.length > good[0].leftOut.length || state.score < good[0].score - WORST_LOSS
       if (seen.has(key) || isWorse) return false
       return seen.add(key)
     })
     .slice(0, MAX_LAYOUTS)
-    .map(({ groups, leftOut }) => ({ furniture: groups.flat().map((p) => p.item), leftOut }))
+    .map(({ groups, leftOut }) => ({ placed: groups.flat(), leftOut }))
 }
 
-/** As arrumações de cada cômodo que se sabe mobiliar. Um cômodo não depende do outro. */
+/** Primeiro o que depende de cano; a sala, que é a mais flexível, se ajeita no que sobrar. */
+const ORDER: Room['type'][] = ['bathroom', 'kitchen', 'laundry', 'bedroom', 'office', 'living', 'balcony']
+
+/**
+ * Mobilia juntos os cômodos abertos entre si, como sala, cozinha e área de serviço. Cada um respeita a
+ * melhor arrumação dos anteriores. As alternativas só entram se servirem com todas as dos outros:
+ * assim a pessoa pode trocar qualquer cômodo sem estragar o vizinho.
+ */
+function arrangeTogether(spaces: Space[], master: Space | null): { space: Space; options: Option[] }[] {
+  const canWalk = walker(spaces[0])
+  const all: { space: Space; options: Option[] }[] = []
+  for (const space of [...spaces].sort((p, q) => ORDER.indexOf(p.room.type) - ORDER.indexOf(q.room.type))) {
+    const options = optionsOf(space, space === master, all.flatMap((r) => r.options[0].placed), canWalk)
+    if (options.length > 0) all.push({ space, options })
+  }
+  if (all.length < 2) return all
+
+  const kept = all.map(({ space, options }) => ({ space, options: options.slice(0, 1) }))
+  all.forEach(({ options }, i) => {
+    const others = kept.filter((_, k) => k !== i).reduce<Placed[][]>(
+      (sets, { options }) => sets.flatMap((set) => options.map((o) => [...set, ...o.placed])), [[]])
+    for (const option of options.slice(1)) {
+      const isCompatible = others.every((set) =>
+        !option.placed.some((p) => set.some((q) => clash(p, q))) && canWalk([...set, ...option.placed], BODY_RADIUS))
+      if (isCompatible) kept[i].options.push(option)
+    }
+  })
+  return kept
+}
+
+/** As arrumações possíveis de cada cômodo, na ordem dos cômodos da planta. */
 export function arrange(project: Project): RoomLayouts[] {
   const spaces = project.rooms.flatMap((room) => spaceOf(project, room) ?? [])
   const master = spaces
     .filter((s) => s.room.type === 'bedroom')
     .reduce<Space | null>((best, s) => (best && areaOf(best.area) >= areaOf(s.area) ? best : s), null)
+  const groups: Space[][] = []
+  for (const space of spaces) {
+    const group = groups.find(([first]) => covers(first.floor, space.room.point))
+    if (group) group.push(space)
+    else groups.push([space])
+  }
+  const done = groups.flatMap((group) => arrangeTogether(group, master))
   return spaces.flatMap((space) => {
-    const layouts = layoutsOf(space, space === master)
+    const options = done.find((d) => d.space === space)?.options ?? []
+    const layouts = options.map(({ placed, leftOut }) => ({ furniture: placed.map((p) => p.item), leftOut }))
     return layouts.length > 0 ? [{ room: space.room.id, layouts }] : []
   })
 }

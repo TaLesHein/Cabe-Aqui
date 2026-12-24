@@ -3,40 +3,16 @@ import apartamento32 from '../data/apartamento-32m2.json'
 import apartamento38 from '../data/apartamento-38m2.json'
 import { arrange, furnish } from './arrange'
 import { entranceViewpoint, findPath, obstacles, viewpoint } from './collision'
-import { addOpening, addRoom, addWall, drawOpening, type Edit } from './editing'
 import { frontOf, furnitureProblems, overlapDepth } from './furniture'
 import { projectSchema, type Furniture, type Point, type Project } from './schema'
-import { blank, singleRoom } from './testPlans'
+import { drawnPlan, drawnSmallPlan, singleRoom, videoPlan } from './testPlans'
 
-const ok = (edit: Edit) => {
-  if (!edit.ok) throw new Error(edit.message)
-  return edit.project
-}
 const empty = (data: unknown): Project => ({ ...projectSchema.parse(data), furniture: [] })
-
-/** A planta do vídeo de teste, refeita com as mesmas ferramentas da tela. */
-function videoPlan(): Project {
-  const px = (x: number, y: number): Point => [(x - 60) * 10.3, (y - 72) * 10.3]
-  let p = blank
-  for (const [a, b, c, d] of [
-    [60, 72, 60, 647], [60, 647, 363, 647], [363, 647, 363, 790], [363, 647, 363, 490], [363, 790, 677, 790], [677, 790, 677, 72],
-    [677, 72, 60, 72], [337, 72, 337, 310], [470, 72, 470, 398], [470, 300, 415, 300], [470, 398, 530, 398], [677, 398, 600, 398],
-    [60, 398, 363, 398],
-  ]) p = ok(addWall(p, px(a, b), px(c, d), 80))
-  for (const [x, y] of [[337, 355], [376, 300], [363, 445], [565, 398]]) p = ok(addOpening(p, 'door', px(x, y), 100))
-  p = ok(drawOpening(p, 'door', px(378, 790), px(460, 790), 100))
-  for (const [a, b, c, d] of [[141, 72, 257, 72], [345, 72, 403, 72], [513, 72, 630, 72], [153, 647, 270, 647], [363, 655, 363, 775]]) {
-    p = ok(drawOpening(p, 'window', px(a, b), px(c, d), 100))
-  }
-  for (const [x, y, type] of [
-    [180, 230, 'bedroom'], [180, 520, 'bedroom'], [400, 200, 'bathroom'], [570, 220, 'kitchen'], [520, 600, 'living'],
-  ] as const) p = ok(addRoom(p, px(x, y), type))
-  return p
-}
 
 const types = (furniture: Furniture[]) => furniture.map((f) => f.type)
 const apartments: [string, () => Project][] = [
   ['32,62 m²', () => empty(apartamento32)], ['38,95 m²', () => empty(apartamento38)], ['a planta do vídeo', videoPlan],
+  ['a planta de 38,95 m² desenhada', drawnPlan], ['a planta de 32,62 m² desenhada', drawnSmallPlan],
 ]
 
 describe.each(apartments)('mobiliar %s', (_, plan) => {
@@ -54,6 +30,34 @@ describe.each(apartments)('mobiliar %s', (_, plan) => {
     expect(types(furniture)).toEqual(expect.arrayContaining(['sofa', 'tv-panel', 'dining-table']))
     expect(versions[0].leftOut).toEqual([])
   })
+
+  it('põe pia, fogão e geladeira na cozinha, e box, vaso e gabinete no banheiro', () => {
+    expect(types(versions[0].project.furniture)).toEqual(expect.arrayContaining(
+      ['sink-cabinet', 'stove', 'fridge', 'washer', 'shower', 'toilet', 'vanity', 'mirror']))
+  })
+
+  it('na primeira arrumação, o fogão não fica colado na geladeira', () => {
+    const { furniture } = versions[0].project
+    const [stove, fridge] = (['stove', 'fridge'] as const).map((type) => furniture.find((f) => f.type === type)!)
+    const gap = Math.max(stove.offset - fridge.offset - fridge.width, fridge.offset - stove.offset - stove.width)
+    expect(stove.wall !== fridge.wall || gap >= 200).toBe(true)
+  })
+
+  it('as arrumações de cômodos abertos entre si servem em qualquer combinação', () => {
+    const open = rooms.filter((r) => ['sala', 'cozinha', 'as'].includes(r.room))
+    const choices = open.reduce<Record<string, number>[]>(
+      (sets, r) => sets.flatMap((set) => r.layouts.map((_, k) => ({ ...set, [r.room]: k }))), [{}])
+    for (const chosen of choices) {
+      const { project: furnished } = furnish(project, rooms, chosen)
+      expect(furnitureProblems(furnished).filter((p) => p.level === 'blocks')).toEqual([])
+      const solid = obstacles(furnished, {})
+      const { position } = entranceViewpoint(furnished)
+      for (const room of furnished.rooms) {
+        const goal = viewpoint(furnished, room, solid).position
+        expect(findPath(position, goal, solid).at(-1) ?? position, `${room.name} ${JSON.stringify(chosen)}`).toEqual(goal)
+      }
+    }
+  }, 30_000)
 
   it('em nenhuma arrumação um móvel atrapalha porta, janela, parede ou outro móvel', () => {
     for (const v of versions) {

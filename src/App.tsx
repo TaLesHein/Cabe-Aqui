@@ -23,7 +23,7 @@ type View = {
   rooms: RoomLayouts[]
   choices: Record<string, number>
 }
-type Screen = { name: 'upload' } | { name: 'check' } | View
+type Screen = { name: 'upload' } | { name: 'check' } | { name: 'arranging' } | View
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'upload' })
@@ -32,7 +32,12 @@ export function App() {
 
   const view = (project: Project, example: boolean) => {
     resetView()
-    setScreen({ name: 'view', project, example, rooms: project.furniture.length > 0 ? [] : arrange(project), choices: {} })
+    const isFurnished = project.furniture.length > 0
+    const open = () => setScreen({ name: 'view', project, example, rooms: isFurnished ? [] : arrange(project), choices: {} })
+    if (isFurnished) return open()
+    // Arrumar trava a tela por um instante. A espera deixa o aviso aparecer antes.
+    setScreen({ name: 'arranging' })
+    setTimeout(open, 50)
   }
   const startOver = () => {
     if (draft) URL.revokeObjectURL(draft.image.url)
@@ -46,6 +51,7 @@ export function App() {
     [shown],
   )
 
+  if (screen.name === 'arranging') return <p className="loading" role="status">Arrumando os móveis…</p>
   if (screen.name === 'check' && draft) {
     return <CheckScreen draft={draft} onChange={setDraft} onBack={startOver} onConfirm={(p) => view(p, false)} />
   }

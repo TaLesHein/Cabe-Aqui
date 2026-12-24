@@ -42,12 +42,16 @@ export function clearance([x, y]: Point, polygons: Point[][]): number {
   let nearest = Infinity
   for (const polygon of polygons) {
     let distance = Infinity
-    polygon.forEach(([px, py], i) => {
+    for (let i = 0; i < polygon.length; i++) {
+      const [px, py] = polygon[i]
       const [qx, qy] = polygon[(i + 1) % polygon.length]
-      const [ex, ey] = [qx - px, qy - py]
+      const ex = qx - px
+      const ey = qy - py
       const k = Math.max(0, Math.min(1, ((x - px) * ex + (y - py) * ey) / (ex * ex + ey * ey || 1)))
-      distance = Math.min(distance, Math.hypot(x - px - ex * k, y - py - ey * k))
-    })
+      const dx = x - px - ex * k
+      const dy = y - py - ey * k
+      distance = Math.min(distance, Math.sqrt(dx * dx + dy * dy))
+    }
     nearest = Math.min(nearest, inside(polygon, [x, y]) ? -distance : distance)
   }
   return nearest

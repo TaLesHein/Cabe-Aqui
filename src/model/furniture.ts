@@ -175,6 +175,8 @@ export const hitsWall = (item: Furniture, footprint: Point[], pieces: WallPiece[
 /** O que o móvel atrapalha numa porta ou janela: a folha abrir, a pessoa passar ou a luz entrar. */
 export function openingConflict(item: Furniture, footprint: Point[], opening: Opening, wall: Wall): 'swing' | 'passage' | 'window' | null {
   if (!isDoor(opening)) {
+    // O vidro do box fica em volta da janela do banheiro, não na frente dela.
+    if (item.type === 'shower') return null
     const covers = item.elevation + item.height > opening.sill && collide(openingZone(opening, wall, WINDOW_SPACE), footprint)
     return covers ? 'window' : null
   }
