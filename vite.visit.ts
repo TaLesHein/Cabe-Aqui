@@ -44,6 +44,8 @@ async function buildTemplate(root: string): Promise<string> {
       build: {
         write: false,
         cssCodeSplit: false,
+        // As letras vão dentro do estilo, pelo mesmo motivo.
+        assetsInlineLimit: 100_000,
         modulePreload: false,
         chunkSizeWarningLimit: 5000,
         rolldownOptions: { input: 'src/visit/main.tsx', output: { codeSplitting: false } },
@@ -64,7 +66,7 @@ const page = (script: string, style: string) => `<!DOCTYPE html>
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Cabe Aqui</title>
     <style>${style}</style>

@@ -4,6 +4,7 @@ import { measureDimension } from '../model/geometry'
 import type { Project } from '../model/schema'
 import { useViewer, type Settings } from '../store'
 import { formatMeters, formatNumber } from './format'
+import { Icon } from './Icon'
 
 const TOGGLES: { key: keyof Settings; label: string }[] = [
   { key: 'furniture', label: 'Mostrar móveis' },
@@ -48,12 +49,11 @@ export function Panel({ examples = [], project, leftOut, layouts, onLayout, onSe
   return (
     <>
       <button className="panel-button" aria-expanded={open} aria-controls="panel" onClick={() => setOpen(!open)}>
-        ☰ Painel
+        <Icon name={open ? 'close' : 'panel'} /> Painel
       </button>
       <aside id="panel" className={open ? 'panel' : 'panel closed'} inert={!open}>
         <h1>{project.name}</h1>
 
-        {onUpload && <h2>Apartamento</h2>}
         <div className="choices">
           {examples.map((p) => (
             <button className="btn" key={p.name} aria-pressed={p === project} onClick={() => onSelect?.(p)}>
@@ -67,7 +67,7 @@ export function Panel({ examples = [], project, leftOut, layouts, onLayout, onSe
         {onDownload && <DownloadButton onDownload={onDownload} />}
 
         <h2>Câmera</h2>
-        <div className="choices">
+        <div className="choices switch">
           <button className="btn" aria-pressed={viewer.mode === 'orbit'} onClick={() => moveCamera(viewer.goToOverview)}>
             Visão geral
           </button>

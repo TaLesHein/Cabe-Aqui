@@ -9,6 +9,7 @@ import type { Project, Room } from '../model/schema'
 import type { Reference } from '../reader/manual'
 import type { Reading } from '../reader/reading'
 import { formatNumber, parseMeters } from './format'
+import { Icon } from './Icon'
 import type { Tool } from './PlanOverlay'
 import { ScaleExample } from './ScaleExample'
 import { STEPS, type Step } from './steps'
@@ -67,13 +68,14 @@ export function EditToolbar(props: Props) {
       )}
       <div className="tools" role="group" aria-label="Ferramentas">
         {tools.length > 1 && tools.map((item) => (
-          <button className="btn" key={item} aria-pressed={tool === item} onClick={() => onTool(item)}>
+          <button className="tool" key={item} aria-pressed={tool === item} onClick={() => onTool(item)}>
+            <Icon name={item} />
             {TOOLS.find((t) => t.tool === item)!.name}
           </button>
         ))}
-        <div className="choices">
-          <button className="btn" aria-label="Desfazer" title="Desfazer" disabled={!canUndo} onClick={onUndo}>↶</button>
-          <button className="btn" aria-label="Refazer" title="Refazer" disabled={!canRedo} onClick={onRedo}>↷</button>
+        <div className="history">
+          <button className="tool" aria-label="Desfazer" title="Desfazer" disabled={!canUndo} onClick={onUndo}><Icon name="undo" /></button>
+          <button className="tool" aria-label="Refazer" title="Refazer" disabled={!canRedo} onClick={onRedo}><Icon name="redo" /></button>
         </div>
       </div>
       {tool === 'fit' && reference?.kind === 'line' && reference.line && (

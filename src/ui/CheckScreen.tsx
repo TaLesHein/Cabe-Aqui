@@ -265,7 +265,7 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
               disabled={!isScaled && s.step !== 'scale'}
               onClick={() => goTo(s.step)}
             >
-              <i>{isDone[s.step] && s.step !== step ? '✓' : i + 1}</i>
+              <i>{isDone[s.step] ? '✓' : i + 1}</i>
               {s.step === 'scale' && !reference ? 'Encaixe' : s.name}
             </button>
           ))}
