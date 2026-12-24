@@ -7,11 +7,13 @@ import { formatMeters } from './format'
 const TOGGLES: { key: keyof Settings; label: string }[] = [
   { key: 'night', label: 'Modo noturno' },
   { key: 'ceiling', label: 'Mostrar teto' },
-  { key: 'dimensions', label: 'Mostrar cotas no piso' },
+  { key: 'dimensions', label: 'Mostrar nomes e medidas' },
   { key: 'shadows', label: 'Sombras suaves' },
 ]
 
-export function Panel({ project }: { project: Project }) {
+type Props = { projects: Project[]; project: Project; onSelect: (project: Project) => void }
+
+export function Panel({ projects, project, onSelect }: Props) {
   const [open, setOpen] = useState(innerWidth >= 700)
   const viewer = useViewer()
 
@@ -27,6 +29,15 @@ export function Panel({ project }: { project: Project }) {
       </button>
       <aside id="panel" className={open ? 'panel' : 'panel closed'} inert={!open}>
         <h1>{project.name}</h1>
+
+        <h2>Apartamento</h2>
+        <div className="choices">
+          {projects.map((p) => (
+            <button className="btn" key={p.name} aria-pressed={p === project} onClick={() => onSelect(p)}>
+              {p.name.replace('Apartamento ', '')}
+            </button>
+          ))}
+        </div>
 
         <h2>Câmera</h2>
         <button className="btn" onClick={showOverview}>
@@ -49,7 +60,7 @@ export function Panel({ project }: { project: Project }) {
         <table className="legend">
           <thead>
             <tr>
-              <th>Entre paredes</th>
+              <th>Cota</th>
               <th>Planta</th>
               <th>Modelo</th>
             </tr>
@@ -58,8 +69,8 @@ export function Panel({ project }: { project: Project }) {
             {project.dimensions.map((d) => {
               const measured = measureDimension(project, d)
               return (
-                <tr key={d.between.join()}>
-                  <td>{d.between.join(' e ')}</td>
+                <tr key={d.name}>
+                  <td>{d.name}</td>
                   <td>{formatMeters(d.value)}</td>
                   <td>{measured === null ? '–' : formatMeters(measured)}</td>
                 </tr>

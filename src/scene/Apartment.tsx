@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { clearBounds, projectBounds, wallFootprint, type Bounds } from '../model/geometry'
-import type { Project, Room, Wall } from '../model/schema'
+import { builtArea, contains, freeArea, projectBounds, wallFootprint, type Bounds } from '../model/geometry'
+import type { Divider, Project, Room, Wall } from '../model/schema'
 import { useViewer } from '../store'
 import { centerInMeters, toMeters } from './units'
 import { woodFloorTexture } from './woodFloor'
@@ -11,6 +11,8 @@ const CEILING_THICKNESS = 0.08
 export function Apartment({ project }: { project: Project }) {
   const showCeiling = useViewer((s) => s.ceiling)
   const bounds = useMemo(() => projectBounds(project), [project])
+  const covered = useMemo(() => builtArea(project), [project])
+  const floors = useMemo(() => floorsOf(project), [project])
   const [cx, cz] = centerInMeters(bounds)
   const width = toMeters(bounds.maxX - bounds.minX)
   const depth = toMeters(bounds.maxY - bounds.minY)
@@ -21,15 +23,25 @@ export function Apartment({ project }: { project: Project }) {
       {project.walls.map((wall) => (
         <WallMesh key={wall.id} wall={wall} project={project} />
       ))}
-      {project.rooms.map((room) => (
-        <Floor key={room.id} bounds={clearBounds(project, room.point)} room={room} />
+      {floors.map(({ room, area }) => (
+        <Floor key={room.id} area={area} type={room.type} />
+      ))}
+      {project.dividers.map((divider) => (
+        <Floor key={divider.id} area={[dividerBounds(divider)]} type="kitchen" />
       ))}
 
       {showCeiling && (
-        <mesh position={[cx, height + CEILING_THICKNESS / 2, cz]} castShadow receiveShadow>
-          <boxGeometry args={[width, CEILING_THICKNESS, depth]} />
-          <meshStandardMaterial color="#f4f2ee" roughness={0.95} />
-        </mesh>
+        <group>
+          {covered.map((b) => {
+            const [x, z] = centerInMeters(b)
+            return (
+              <mesh key={`${b.minX},${b.minY}`} position={[x, height + CEILING_THICKNESS / 2, z]} castShadow receiveShadow>
+                <boxGeometry args={[toMeters(b.maxX - b.minX), CEILING_THICKNESS, toMeters(b.maxY - b.minY)]} />
+                <meshStandardMaterial color="#f4f2ee" roughness={0.95} />
+              </mesh>
+            )
+          })}
+        </group>
       )}
 
       {/* Laje sob o apartamento e terreno em volta */}
@@ -45,8 +57,30 @@ export function Apartment({ project }: { project: Project }) {
   )
 }
 
+/** Cômodos integrados, como sala e cozinha, dividem o mesmo piso: ele é desenhado uma vez só. */
+function floorsOf(project: Project) {
+  const floors: { room: Room; area: Bounds[] }[] = []
+  for (const room of project.rooms) {
+    if (floors.some((f) => f.area.some((b) => contains(b, room.point)))) continue
+    const area = freeArea(project, room.point)
+    if (area) floors.push({ room, area })
+  }
+  return floors
+}
+
+function dividerBounds({ a, b, thickness }: Divider): Bounds {
+  const half = thickness / 2
+  const vertical = a[0] === b[0]
+  return {
+    minX: Math.min(a[0], b[0]) - (vertical ? half : 0),
+    maxX: Math.max(a[0], b[0]) + (vertical ? half : 0),
+    minY: Math.min(a[1], b[1]) - (vertical ? 0 : half),
+    maxY: Math.max(a[1], b[1]) + (vertical ? 0 : half),
+  }
+}
+
 function WallMesh({ wall, project }: { wall: Wall; project: Project }) {
-  const height = toMeters(project.ceilingHeight)
+  const height = toMeters(wall.height ?? project.ceilingHeight)
   const geometry = useMemo(() => {
     const points = wallFootprint(wall, project.walls).map(
       ([x, y]) => new THREE.Vector2(toMeters(x), toMeters(y)),
@@ -70,21 +104,33 @@ function WallMesh({ wall, project }: { wall: Wall; project: Project }) {
 
 const TEXTURE_SIZE = 0.84
 
-function Floor({ bounds, room }: { bounds: Bounds; room: Room }) {
-  const [cx, cz] = centerInMeters(bounds)
-  const width = toMeters(bounds.maxX - bounds.minX)
-  const depth = toMeters(bounds.maxY - bounds.minY)
-  const texture = useMemo(() => {
-    const t = woodFloorTexture('#c9a679')
-    t.repeat.set(width / TEXTURE_SIZE, depth / TEXTURE_SIZE)
-    return t
-  }, [width, depth])
-  useEffect(() => () => texture.dispose(), [texture])
+function Floor({ area, type }: { area: Bounds[]; type: Room['type'] }) {
+  const isWood = type === 'bedroom' || type === 'office'
+  const texture = useMemo(() => (isWood ? woodFloorTexture('#c9a679') : null), [isWood])
+  useEffect(() => () => texture?.dispose(), [texture])
+
+  // Um único desenho para todos os retângulos; a textura segue a posição real e não tem emenda.
+  const geometry = useMemo(() => {
+    const positions: number[] = []
+    const uvs: number[] = []
+    for (const b of area) {
+      const [x0, x1, z0, z1] = [b.minX, b.maxX, b.minY, b.maxY].map(toMeters)
+      for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) {
+        positions.push(x, 0.004, z)
+        uvs.push(x / TEXTURE_SIZE, -z / TEXTURE_SIZE)
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    g.computeVertexNormals()
+    return g
+  }, [area])
+  useEffect(() => () => geometry.dispose(), [geometry])
 
   return (
-    <mesh name={room.name} position={[cx, 0.004, cz]} rotation-x={-Math.PI / 2} receiveShadow>
-      <planeGeometry args={[width, depth]} />
-      <meshStandardMaterial map={texture} roughness={0.55} />
+    <mesh geometry={geometry} receiveShadow>
+      <meshStandardMaterial map={texture} color={isWood ? '#ffffff' : '#a8a39b'} roughness={0.55} />
     </mesh>
   )
 }

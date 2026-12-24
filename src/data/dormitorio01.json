@@ -8,10 +8,11 @@
     { "id": "sul", "a": [2475, 3025], "b": [-75, 3025], "thickness": 150 },
     { "id": "oeste", "a": [-75, 3025], "b": [-75, -60], "thickness": 150 }
   ],
+  "dividers": [],
   "openings": [],
   "rooms": [{ "id": "dorm01", "type": "bedroom", "name": "Dormitório 01", "point": [1200, 1475] }],
   "dimensions": [
-    { "between": ["oeste", "leste"], "value": 2400, "source": "user", "confirmed": true },
-    { "between": ["norte", "sul"], "value": 2950, "source": "user", "confirmed": true }
+    { "name": "Dormitório 01, largura", "between": ["oeste", "leste"], "value": 2400, "source": "user", "confirmed": true },
+    { "name": "Dormitório 01, profundidade", "between": ["norte", "sul"], "value": 2950, "source": "user", "confirmed": true }
   ]
 }

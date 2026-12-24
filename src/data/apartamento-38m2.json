@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "name": "Apartamento 38,95 m²",
+  "ceilingHeight": 2600,
+  "walls": [
+    { "id": "norte", "a": [-75, -75], "b": [4575, -75], "thickness": 150 },
+    { "id": "oeste", "a": [-75, -75], "b": [-75, 5760], "thickness": 150 },
+    { "id": "sala-dorm01", "a": [4575, -75], "b": [4575, 4725], "thickness": 150 },
+    { "id": "banho-norte", "a": [4575, 435], "b": [7125, 435], "thickness": 150 },
+    { "id": "leste", "a": [7125, 435], "b": [7125, 4725], "thickness": 150 },
+    { "id": "sul", "a": [-75, 4725], "b": [7125, 4725], "thickness": 150 },
+    { "id": "as-dorm02", "a": [-75, 1875], "b": [2050, 1875], "thickness": 150 },
+    { "id": "dorm02-sala", "a": [2050, 1875], "b": [2050, 4725], "thickness": 100 },
+    { "id": "banho-dorm01", "a": [4575, 1700], "b": [7125, 1700], "thickness": 100 },
+    { "id": "shaft-as-leste", "a": [910, -75], "b": [910, 260], "thickness": 100 },
+    { "id": "shaft-as-sul", "a": [-75, 260], "b": [910, 260], "thickness": 100 },
+    { "id": "shaft-banho-oeste", "a": [6210, 435], "b": [6210, 780], "thickness": 100 },
+    { "id": "shaft-banho-sul", "a": [6210, 780], "b": [7125, 780], "thickness": 100 },
+    { "id": "terraco-chanfro", "a": [214, 4719], "b": [-80, 5033], "thickness": 200 },
+    { "id": "mureta-sul", "a": [-75, 5685], "b": [4535, 5685], "thickness": 150, "height": 1100 },
+    { "id": "mureta-leste", "a": [4535, 5685], "b": [4535, 4725], "thickness": 150, "height": 1100 }
+  ],
+  "dividers": [
+    { "id": "soleira-as", "a": [930, 310], "b": [930, 1800], "thickness": 60 }
+  ],
+  "openings": [
+    { "id": "entrada", "type": "door", "wall": "norte", "offset": 3665, "width": 850, "height": 2100, "sill": 0 },
+    { "id": "porta-banho", "type": "door", "wall": "sala-dorm01", "offset": 1010, "width": 660, "height": 2100, "sill": 0 },
+    { "id": "porta-dorm01", "type": "door", "wall": "sala-dorm01", "offset": 1965, "width": 780, "height": 2100, "sill": 0 },
+    { "id": "porta-dorm02", "type": "door", "wall": "dorm02-sala", "offset": 660, "width": 770, "height": 2100, "sill": 0 },
+    { "id": "janela-dorm02", "type": "window", "wall": "sul", "offset": 515, "width": 1200, "height": 1200, "sill": 1000 },
+    { "id": "porta-terraco", "type": "door", "wall": "sul", "offset": 2720, "width": 1400, "height": 2100, "sill": 0 },
+    { "id": "janela-dorm01", "type": "window", "wall": "sul", "offset": 5300, "width": 1200, "height": 1200, "sill": 1000 }
+  ],
+  "rooms": [
+    { "id": "sala", "type": "living", "name": "Sala", "point": [3300, 3500] },
+    { "id": "cozinha", "type": "kitchen", "name": "Cozinha", "point": [2800, 950] },
+    { "id": "as", "type": "laundry", "name": "A.S.", "point": [450, 1050] },
+    { "id": "banho", "type": "bathroom", "name": "Banho 01", "point": [5500, 1200] },
+    { "id": "dorm01", "type": "bedroom", "name": "Dormitório 01", "point": [5850, 3200] },
+    { "id": "dorm02", "type": "bedroom", "name": "Dormitório 02", "point": [1000, 3300] },
+    { "id": "terraco", "type": "balcony", "name": "Terraço", "point": [2300, 5200] }
+  ],
+  "dimensions": [
+    { "name": "Cozinha, largura", "between": ["soleira-as", "sala-dorm01"], "value": 3540, "source": "ai", "confirmed": false },
+    { "name": "Cozinha, profundidade", "between": ["norte", "as-dorm02"], "value": 1800, "source": "ai", "confirmed": false },
+    { "name": "Cozinha + sala, profundidade", "between": ["norte", "sul"], "value": 4650, "source": "ai", "confirmed": false },
+    { "name": "Sala, largura", "between": ["dorm02-sala", "sala-dorm01"], "value": 2400, "source": "ai", "confirmed": false },
+    { "name": "A.S., largura", "between": ["oeste", "soleira-as"], "value": 900, "source": "ai", "confirmed": false },
+    { "name": "A.S., profundidade", "between": ["shaft-as-sul", "as-dorm02"], "value": 1490, "source": "ai", "confirmed": false },
+    { "name": "Banho, largura", "between": ["sala-dorm01", "leste"], "value": 2390, "source": "ai", "confirmed": false },
+    { "name": "Banho, profundidade", "between": ["banho-norte", "banho-dorm01"], "value": 1140, "source": "ai", "confirmed": false },
+    { "name": "Dormitório 01, largura", "between": ["sala-dorm01", "leste"], "value": 2400, "source": "ai", "confirmed": false },
+    { "name": "Dormitório 01, profundidade", "between": ["banho-dorm01", "sul"], "value": 2900, "source": "ai", "confirmed": false },
+    { "name": "Dormitório 02, largura", "between": ["oeste", "dorm02-sala"], "value": 2000, "source": "ai", "confirmed": false },
+    { "name": "Dormitório 02, profundidade", "between": ["as-dorm02", "sul"], "value": 2700, "source": "ai", "confirmed": false },
+    { "name": "Terraço, largura", "between": ["oeste", "mureta-leste"], "value": 4460, "source": "ai", "confirmed": false },
+    { "name": "Terraço, profundidade", "between": ["sul", "mureta-sul"], "value": 810, "source": "ai", "confirmed": false }
+  ]
+}

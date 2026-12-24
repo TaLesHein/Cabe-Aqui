@@ -2,20 +2,23 @@ import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { clearBounds } from '../model/geometry'
 import type { Project } from '../model/schema'
-import { formatMeters } from '../ui/format'
+import { formatNumber } from '../ui/format'
 import { toMeters } from './units'
 
-/** Etiquetas no piso com o nome do cômodo e o espaço livre medido no modelo. */
+/**
+ * Nome do cômodo e, embaixo, largura × profundidade livres do modelo.
+ * Flutuam logo acima do teto: no piso, as paredes esconderiam as etiquetas na visão de cima.
+ */
 export function DimensionLabels({ project }: { project: Project }) {
+  const height = toMeters(project.ceilingHeight) + 0.12
   return project.rooms.map((room) => {
     const b = clearBounds(project, room.point)
-    const x = toMeters((b.minX + b.maxX) / 2)
-    const z = toMeters((b.minY + b.maxY) / 2)
+    const [x, z] = room.point.map(toMeters)
+    const size = `${formatNumber(b.maxX - b.minX)} × ${formatNumber(b.maxY - b.minY)}`
     return (
-      <group key={room.id}>
-        <Label text={room.name} width={0.75} position={[x, z]} />
-        <Label text={formatMeters(b.maxX - b.minX)} width={0.55} position={[x, toMeters(b.minY) + 0.25]} />
-        <Label text={formatMeters(b.maxY - b.minY)} width={0.55} position={[toMeters(b.minX) + 0.4, z]} />
+      <group key={room.id} position-y={height}>
+        <Label text={room.name} width={0.85} position={[x, z]} />
+        <Label text={size} width={0.85} position={[x, z + 0.24]} />
       </group>
     )
   })
@@ -25,7 +28,7 @@ function Label({ text, width, position }: { text: string; width: number; positio
   const texture = useMemo(() => labelTexture(text), [text])
   useEffect(() => () => texture.dispose(), [texture])
   return (
-    <mesh position={[position[0], 0.04, position[1]]} rotation-x={-Math.PI / 2} renderOrder={5}>
+    <mesh position={[position[0], 0, position[1]]} rotation-x={-Math.PI / 2} renderOrder={5}>
       <planeGeometry args={[width, (width * 72) / 256]} />
       <meshBasicMaterial map={texture} transparent depthWrite={false} />
     </mesh>
