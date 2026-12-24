@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import apartamento32 from '../data/apartamento-32m2.json'
 import apartamento38 from '../data/apartamento-38m2.json'
+import { entranceViewpoint, findPath, obstacles, viewpoint } from './collision'
 import { correctDimensions } from './correction'
 import {
   addAllDimensions, addOpening, addRoom, addRoomDimensions, addWall, attachedTo, clearPlan, dragWall, looseEnds, moveOpening,
   moveWall, moveWallEnd, pick, planIssues, planWarnings, remove, rescale, setOpening, setRoom, setWall, setWallLength,
-  straightenWall, type Edit,
+  drawOpening, moveOpeningEnd, straightenWall, type Edit,
 } from './editing'
 import { furnitureProblems } from './furniture'
 import { step } from './collision'
@@ -375,6 +376,84 @@ describe('planta desenhada do zero', () => {
     const { project } = ok(addWall(draw(blank, [[[4000, 110], [4000, 3000]]], 0), [0, 0], [3980, 0], 60))
     expect(wallOf(project, 'parede-1').a).toEqual([4000, 0])
     expect(wallOf(project, 'parede-2').b).toEqual([4000, 0])
+  })
+
+  // Planta do vídeo de teste: as paredes param onde a planta mostra o vão das portas. Em mm, já na escala certa.
+  const px = (x: number, y: number): Point => [(x - 60) * 10.3, (y - 72) * 10.3]
+  const video = (jitter = 0) => draw(blank, ([
+    [60, 72, 60, 647], [60, 647, 363, 647], [363, 647, 363, 790], [363, 647, 363, 490], [363, 790, 677, 790], [677, 790, 677, 72],
+    [677, 72, 60, 72], [337, 72, 337, 310], [470, 72, 470, 398], [470, 300, 415, 300], [470, 398, 530, 398], [677, 398, 600, 398],
+    [60, 398, 363, 398],
+  ] as const).map(([a, b, c, d]): [Point, Point] => [px(a, b), px(c, d)]), jitter, 80)
+  const DOORS: [string, Point, number][] = [
+    ['quarto de casal', px(337, 355), 830], ['banheiro', px(376, 300), 730], ['quarto de solteiro', px(363, 445), 870], ['cozinha', px(565, 398), 720],
+  ]
+
+  it.each([['tocando', false], ['riscando', true]])('%s no vão, a porta fecha a parede e separa os cômodos', (_, isDrawn) => {
+    let p = video(15)
+    const walls = p.walls.length
+    expect(looseEnds(p).length).toBeGreaterThan(0)
+    for (const [name, at, width] of DOORS) {
+      const isUpright = name.startsWith('quarto')
+      const [from, to] = [-350, 350].map((d): Point => (isUpright ? [at[0] + 30, at[1] + d] : [at[0] + d, at[1] - 30]))
+      const edit = isDrawn ? drawOpening(p, 'door', from, to, 100) : addOpening(p, 'door', [at[0] + 60, at[1] + 40], 100)
+      p = ok(edit).project
+      expect(Math.abs(openingOf(p, ok(edit).id).width - width), name).toBeLessThan(120)
+      expect(distance(centerOf(p, ok(edit).id), at), name).toBeLessThan(120)
+    }
+    p = ok(drawOpening(p, 'door', px(378, 790), px(460, 790), 100)).project
+    expect(p.walls.length).toBe(walls)
+    expect(looseEnds(p)).toEqual([])
+    for (const [x, y, type] of [[180, 230, 'bedroom'], [180, 520, 'bedroom'], [400, 200, 'bathroom'], [570, 220, 'kitchen'], [520, 600, 'living']] as const) {
+      p = ok(addRoom(p, px(x, y), type)).project
+    }
+    expect(planWarnings(p)).toEqual([])
+    expect(planIssues(p)).toEqual([])
+    expect(p.openings.filter((o) => o.type === 'door' && o.entrance).map((o) => o.id)).toEqual(['porta-5'])
+    const solid = obstacles(p, {})
+    const { position } = entranceViewpoint(p)
+    for (const room of p.rooms) expect(findPath(position, viewpoint(p, room, solid).position, solid).at(-1), room.name).toEqual(viewpoint(p, room, solid).position)
+  })
+
+  it('dois vãos na mesma quina: a segunda porta entra, e a primeira cede só o batente', () => {
+    const walls = [[0, 0, 0, 4000], [0, 4000, 5000, 4000], [5000, 4000, 5000, 0], [5000, 0, 0, 0], [2000, 0, 2000, 2000], [5000, 2000, 2800, 2000]]
+    let p = draw(blank, walls.map(([a, b, c, d]): [Point, Point] => [[a, b], [c, d]]), 0)
+    p = ok(drawOpening(p, 'door', [2000, 2000], [2000, 2900], 100)).project
+    const first = p.openings[0]
+    p = ok(addOpening(p, 'door', [2400, 2000], 100)).project
+    expect(p.openings).toHaveLength(2)
+    expect(first.width - p.openings[0].width).toBeLessThanOrEqual(80)
+    expect(p.openings[1].width).toBeGreaterThan(650)
+  })
+
+  it('a beira da parede ao lado do vão também conta como o vão', () => {
+    const edit = ok(addOpening(video(), 'door', px(339, 312), 100))
+    expect(distance(centerOf(edit.project, edit.id), px(337, 355))).toBeLessThan(120)
+  })
+
+  it('a janela fica do tamanho do risco, sem invadir a vizinha', () => {
+    const p = video()
+    const first = ok(drawOpening(p, 'window', px(141, 70), px(257, 75), 100))
+    expect(openingOf(first.project, first.id).width).toBeCloseTo(1195, -1)
+    expect(distance(centerOf(first.project, first.id), px(199, 72))).toBeLessThan(10)
+    const second = ok(drawOpening(first.project, 'window', px(240, 72), px(325, 72), 100))
+    expect(openingOf(second.project, second.id).width).toBeLessThan(750)
+    expect(drawOpening(first.project, 'window', px(150, 72), px(250, 72), 100).ok).toBe(false)
+  })
+
+  it('estica a janela pela ponta até onde a parede deixa', () => {
+    const { project, id } = ok(drawOpening(video(), 'window', px(141, 72), px(257, 72), 100))
+    const wall = wallOf(project, openingOf(project, id).wall)
+    const before = openingOf(project, id)
+    const left = wall.a[0] < wall.b[0] ? 'a' : 'b'
+    const wide = openingOf(ok(moveOpeningEnd(project, id, left, px(-500, 72))).project, id)
+    expect(wide.width).toBeGreaterThan(before.width + 600)
+    expect(openingOf(ok(moveOpeningEnd(project, id, left, px(600, 72))).project, id).width).toBe(400)
+  })
+
+  it('risco no meio do cômodo não vira porta', () => {
+    expect(drawOpening(video(), 'door', px(520, 600), px(600, 600), 100).ok).toBe(false)
+    expect(addOpening(video(), 'door', px(520, 600), 100).ok).toBe(false)
   })
 
   it('avisa onde o cômodo está aberto', () => {

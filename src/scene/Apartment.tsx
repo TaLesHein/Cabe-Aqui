@@ -5,6 +5,7 @@ import { builtArea, covers, freeArea, projectBounds, wallFootprint, type Area } 
 import { openingFootprint, wallPieces, type WallPiece } from '../model/openings'
 import type { Point, Project, Room } from '../model/schema'
 import { useViewer } from '../store'
+import { walkInput } from '../walkInput'
 import { tileFloorTexture, woodFloorTexture } from './textures'
 import { centerInMeters, toMeters } from './units'
 
@@ -76,6 +77,14 @@ function thresholdsOf(project: Project): Area {
 /** Parede e teto não fazem nada ao clicar, mas param o clique: não se abre uma porta através deles. */
 const blockClick = (e: ThreeEvent<MouseEvent>) => e.stopPropagation()
 
+/** Clicar no chão leva a pessoa até lá. Arrastar para olhar em volta não conta como clique. */
+const MAX_CLICK_DRAG = 6
+const walkHere = (e: ThreeEvent<MouseEvent>) => {
+  if (e.delta > MAX_CLICK_DRAG || useViewer.getState().mode !== 'walk') return
+  e.stopPropagation()
+  walkInput.goTo = [e.point.x * 1000, e.point.z * 1000]
+}
+
 /** Ergue contornos do chão até virarem volumes, a partir da altura `bottom`, em metros. */
 function extrude(footprints: Point[][], bottom: number, depth: number) {
   const shapes = footprints.map((f) => new THREE.Shape(f.map(([x, y]) => new THREE.Vector2(toMeters(x), toMeters(y)))))
@@ -131,7 +140,7 @@ function Floor({ area, finish }: { area: Area; finish: keyof typeof FINISHES }) 
   useEffect(() => () => geometry.dispose(), [geometry])
 
   return (
-    <mesh geometry={geometry} receiveShadow>
+    <mesh geometry={geometry} receiveShadow onClick={walkHere}>
       <meshStandardMaterial map={texture} color={finish === 'stone' ? '#8b8781' : '#ffffff'} roughness={0.55} />
     </mesh>
   )

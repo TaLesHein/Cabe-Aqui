@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { correctDimensions } from '../model/correction'
-import { addAllDimensions, planIssues, planWarnings, rescale, type Edit, type Selection } from '../model/editing'
+import { addAllDimensions, planIssues, planWarnings, type Edit, type Selection } from '../model/editing'
 import { measureDimension } from '../model/geometry'
 import type { Point, Project } from '../model/schema'
 import type { PlanImage } from '../reader/image'
-import { blankReading, REFERENCE_SIZE, referenceCorners } from '../reader/manual'
+import { applyReference, blankReading, isScaled as hasScale, middleSquare, type Line, type Reference } from '../reader/manual'
 import type { Reading } from '../reader/reading'
 import { EditToolbar } from './EditToolbar'
 import { formatNumber, parseMeters } from './format'
 import { PlanOverlay, type Tool } from './PlanOverlay'
+import { STEPS, type Step } from './steps'
 
-/** Medidas do cômodo que dá a escala da foto, em mm; null enquanto a pessoa não digitou. */
-export type Reference = { width: number | null; depth: number | null }
 type Snapshot = Pick<Draft, 'reading' | 'reference'>
 
 /** O que a pessoa já fez na conferência. Fica guardado para ela poder voltar do 3D e corrigir. */
@@ -34,10 +33,14 @@ export const newDraft = (image: PlanImage, reading: Reading): Draft => ({
 
 /** Sem leitura: a pessoa marca a escala e desenha a planta sobre a foto. */
 export const blankDraft = (image: PlanImage): Draft => ({
-  ...newDraft(image, blankReading(image)), reference: { width: null, depth: null },
+  ...newDraft(image, blankReading(image)), reference: { kind: 'line', line: null, length: null },
 })
 
 const MAX_UNDO = 100
+const UNSCALED = {
+  line: 'Risque uma medida escrita na planta e digite o número dela',
+  corners: 'Digite as duas medidas do cômodo de referência',
+}
 /** Diferença entre o traço e a cota que já não é tremor da mão. */
 const DRAWING_GAP = 50
 
@@ -50,13 +53,28 @@ type Props = {
 
 export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
   const { image, reading, reference, typed, checked } = draft
-  const isScaled = !reference || (reference.width !== null && reference.depth !== null)
+  const isScaled = !reference || hasScale(reference)
   const { dimensions } = reading.project
   const [selected, setSelected] = useState<string | null>(null)
-  const [step, setStep] = useState<'drawing' | 'dimensions'>('drawing')
+  const [step, setStep] = useState<Step>(isScaled ? 'walls' : 'scale')
   const [tool, setTool] = useState<Tool>(isScaled ? 'select' : 'fit')
   const [selection, setSelection] = useState<Selection | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+
+  const chooseTool = (next: Tool) => {
+    setTool(next)
+    setMessage(null)
+    if (next !== 'select') setSelection(null)
+  }
+  const goTo = (next: Step) => {
+    if (!isScaled && next !== 'scale') return setMessage(UNSCALED[reference.kind])
+    setStep(next)
+    setSelected(null)
+    setSelection(null)
+    const { tools } = STEPS.find((s) => s.step === next)!
+    // Quem desenha entra em cada passo pronto para desenhar; quem confere uma leitura, para consertar.
+    chooseTool(reference || !tools.includes('select') ? tools[0] ?? 'select' : 'select')
+  }
 
   const now: Snapshot = { reading, reference }
   /** Muda o desenho guardando como ele estava. */
@@ -73,7 +91,10 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
     if (!previous) return
     setMessage(null)
     // Desfeita a escala, só resta marcá-la de novo.
-    if (previous.reference && (previous.reference.width === null || previous.reference.depth === null)) setTool('fit')
+    if (previous.reference && !hasScale(previous.reference)) {
+      setStep('scale')
+      chooseTool('fit')
+    }
     onChange({ ...draft, ...previous, past: draft.past.slice(0, -1), future: [now, ...draft.future] })
   }
   const redo = () => {
@@ -99,8 +120,8 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
   }, [])
 
   const issues = useMemo(
-    () => (isScaled ? planIssues(reading.project) : ['Digite as duas medidas do cômodo de referência']),
-    [reading.project, isScaled],
+    () => (isScaled ? planIssues(reading.project) : [UNSCALED[reference.kind]]),
+    [reading.project, isScaled, reference],
   )
   const warnings = useMemo(() => planWarnings(reading.project), [reading.project])
 
@@ -136,17 +157,13 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
   }
   /** A medida nova muda a escala do que já foi desenhado, que continua no mesmo lugar da foto. */
   const setReference = (next: Reference) => {
-    const [width, depth] = [next.width ?? REFERENCE_SIZE, next.depth ?? REFERENCE_SIZE]
-    const old = reading.anchors[2].plan
-    const corners = referenceCorners(width, depth)
-    change({
-      reference: next,
-      reading: {
-        project: rescale(reading.project, width / old[0], depth / old[1]),
-        anchors: reading.anchors.map((a, i) => ({ ...a, plan: corners[i] })),
-      },
-    })
+    setMessage(null)
+    // Só se troca de referência antes de desenhar, então os pontos podem voltar ao meio da foto.
+    const from = next.kind === 'corners' && reference?.kind === 'line' ? { ...reading, anchors: middleSquare(image) } : reading
+    change({ reference: next, reading: applyReference(from, next, image) })
   }
+  const setLine = (line: Line, isNew: boolean) =>
+    setReference({ kind: 'line', line, length: isNew || reference?.kind !== 'line' ? null : reference.length })
 
   const confirm = () => {
     if (!ready || !correction.ok) return
@@ -164,6 +181,18 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
   const allChecked = missing === 0
   const missingDimensions = useMemo(() => addAllDimensions(reading.project), [reading.project])
   const chosen = dimensions.find((d) => d.name === selected)
+  const position = STEPS.findIndex((s) => s.step === step)
+  const following = STEPS[position + 1]
+  const isDone: Record<Step, boolean> = {
+    scale: isScaled,
+    walls: reading.project.walls.length > 2,
+    doors: reading.project.openings.some((o) => o.type === 'door' && o.entrance),
+    windows: reading.project.openings.some((o) => o.type === 'window'),
+    rooms: reading.project.rooms.length > 0,
+    dimensions: dimensions.length > 0 && missing === 0,
+  }
+  // O que falta só interessa quando a pessoa já passou por onde se resolve.
+  const showsIssues = !reference || step === 'rooms' || step === 'dimensions'
   const label = chosen ? `${typed[chosen.name] ?? formatNumber(chosen.value)} m` : ''
 
   return (
@@ -172,9 +201,9 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
         <PlanOverlay
           image={image}
           reading={reading}
-          editable={step === 'drawing'}
+          editable={step !== 'dimensions'}
           tool={tool}
-          hasReference={reference !== null}
+          reference={reference}
           selection={selection}
           measure={selected}
           label={label}
@@ -184,32 +213,40 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
           }}
           onEdit={edit}
           onMoveAnchor={moveAnchor}
+          onLine={setLine}
         />
       </div>
 
       <section className="check-list">
         <h1>{reference ? 'Desenhe a planta' : 'Confira a planta'}</h1>
-        <div className="choices" role="group" aria-label="O que conferir">
-          <button className="btn" aria-pressed={step === 'drawing'} onClick={() => setStep('drawing')}>1. Desenho</button>
-          <button className="btn" aria-pressed={step === 'dimensions'} onClick={() => setStep('dimensions')}>2. Medidas</button>
-        </div>
+        <nav className="steps" aria-label="Passos">
+          {STEPS.map((s, i) => (
+            <button
+              key={s.step}
+              className={isDone[s.step] ? 'done' : undefined}
+              aria-current={s.step === step ? 'step' : undefined}
+              disabled={!isScaled && s.step !== 'scale'}
+              onClick={() => goTo(s.step)}
+            >
+              <i>{isDone[s.step] && s.step !== step ? '✓' : i + 1}</i>
+              {s.step === 'scale' && !reference ? 'Encaixe' : s.name}
+            </button>
+          ))}
+        </nav>
 
-        {step === 'drawing' && (
+        {message && <p className="notice tight" role="alert">{message}.</p>}
+        {step !== 'dimensions' && (
           <>
-            {message && <p className="notice tight" role="alert">{message}.</p>}
             <EditToolbar
-              project={reading.project}
+              step={step}
+              reading={reading}
               tool={tool}
               reference={reference}
               onReference={setReference}
               selection={selection}
               canUndo={draft.past.length > 0}
               canRedo={draft.future.length > 0}
-              onTool={(t) => {
-                setTool(t)
-                setMessage(null)
-                if (t !== 'select') setSelection(null)
-              }}
+              onTool={chooseTool}
               onEdit={edit}
               onUndo={undo}
               onRedo={redo}
@@ -272,6 +309,10 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
                         e.target.select()
                       }}
                       onChange={(e) => setTyped(d.name, e.target.value)}
+                      onBlur={() => {
+                        const mm = d.name in typed ? parseMeters(typed[d.name]) : null
+                        if (mm !== null && typed[d.name] !== formatNumber(mm)) setTyped(d.name, formatNumber(mm))
+                      }}
                     />
                     <span>m</span>
                   </li>
@@ -282,10 +323,10 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
         )}
 
         <div className="check-actions">
-          {issues.length > 0 && <p className="notice blocks" role="alert">{issues.join('. ')}.</p>}
-          {issues.length === 0 && warnings.map((w) => <p className="notice tight" key={w}>{w}</p>)}
+          {showsIssues && issues.length > 0 && <p className="notice blocks" role="alert">{issues.join('. ')}.</p>}
+          {showsIssues && isScaled && warnings.map((w) => <p className="notice tight" key={w}>{w}</p>)}
           {invalid.length > 0 && (
-            <p className="notice blocks" role="alert">Escreva a medida em metros, como 2,40: {invalid.join('; ')}.</p>
+            <p className="notice blocks" role="alert">Escreva a medida como 2,40 ou 240: {invalid.join('; ')}.</p>
           )}
           {!correction.ok && issues.length === 0 && (
             <p className="notice blocks" role="alert">
@@ -299,10 +340,14 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
             </p>
           )}
           <div className="choices">
-            <button className="btn" onClick={onBack}>Outra planta</button>
-            <button className="btn primary" disabled={!ready} onClick={confirm}>
-              Gerar o 3D
-            </button>
+            {position === 0 || !reference
+              ? <button className="btn" onClick={onBack}>Outra planta</button>
+              : <button className="btn" onClick={() => goTo(STEPS[position - 1].step)}>Voltar</button>}
+            {following && (
+              // Nunca apagado: o toque nele é que tira a pessoa do campo e confirma a medida digitada.
+              <button className={ready ? 'btn' : 'btn primary'} onClick={() => goTo(following.step)}>Próximo: {following.name}</button>
+            )}
+            {(ready || !following) && <button className="btn primary" disabled={!ready} onClick={confirm}>Gerar o 3D</button>}
           </div>
         </div>
       </section>

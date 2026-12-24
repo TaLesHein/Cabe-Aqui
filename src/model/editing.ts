@@ -16,7 +16,12 @@ const TOUCH = 20
 /** Duas pontas a esta distância são um canto que a mão não fechou: ninguém passa por ali. */
 const CORNER = 200
 const MIN_WALL = 300
-const MIN_OPENING = 500
+const MIN_OPENING = 400
+/** Maior distância entre duas paredes que ainda pode ser um vão de porta ou janela. */
+const MAX_GAP = 3000
+/** Vão mais largo que isto não é de uma folha só; a porta fica com a largura de uma entrada. */
+const WIDEST_LEAF = 1200
+const WIDE_LEAF = 900
 const LOW_WALL = 1100
 /** As posições desenhadas à mão são arredondadas: a mão não tem precisão de milímetro. */
 const STEP = 5
@@ -32,7 +37,7 @@ const NEW_OPENING = {
 } as const
 
 export const ROOM_LABELS: Record<Room['type'], string> = {
-  bedroom: 'Dormitório', living: 'Sala', kitchen: 'Cozinha', bathroom: 'Banheiro',
+  bedroom: 'Quarto', living: 'Sala', kitchen: 'Cozinha', bathroom: 'Banheiro',
   laundry: 'Área de serviço', balcony: 'Terraço', office: 'Escritório',
 }
 
@@ -442,11 +447,14 @@ export function addWall(project: Project, from: Point, to: Point, snap = 0): Edi
   return withLimits(next, closeCorners(next, wall, new Map(), snap), wall.id)
 }
 
+/** A ponta não encosta em nada. */
+const isLoose = (limits: Limit[], wall: Wall, end: 'a' | 'b') =>
+  !limits.some((w) => w.id !== wall.id && (locate(w, wall[end]).distance <= 1 || isNear(w.a, wall[end]) || isNear(w.b, wall[end])))
+
 /** Pontas que não encostam em nada: é por onde um cômodo fica aberto. */
 export function looseEnds(project: Project): Point[] {
   const limits = limitsOf(project)
-  return project.walls.flatMap((wall) =>
-    [wall.a, wall.b].filter((p) => !limits.some((w) => w.id !== wall.id && (locate(w, p).distance <= 1 || isNear(w.a, p) || isNear(w.b, p)))))
+  return project.walls.flatMap((wall) => (['a', 'b'] as const).filter((end) => isLoose(limits, wall, end)).map((end) => wall[end]))
 }
 
 function commonThickness(project: Project): number {
@@ -541,13 +549,99 @@ function sidesOf(project: Project, wall: Wall, along: number): [Side, Side] {
   return [beside(1), beside(-1)]
 }
 
-/** Põe uma porta ou janela na parede mais próxima do toque, no trecho livre em que ela couber. */
+/** Espaço vazio entre a ponta solta de uma parede e o que há adiante na linha dela. É como a planta desenha uma porta. */
+type Gap = { wall: Wall; end: 'a' | 'b'; from: Point; to: Point }
+
+function openGaps(project: Project): Gap[] {
+  const limits = limitsOf(project)
+  return project.walls.flatMap((wall) =>
+    (['a', 'b'] as const).flatMap((end): Gap[] => {
+      if (!isLoose(limits, wall, end)) return []
+      const from = wall[end]
+      const dir = direction(wall[end === 'a' ? 'b' : 'a'], from)
+      const ahead = (p: Point) => (p[0] - from[0]) * dir[0] + (p[1] - from[1]) * dir[1]
+      const aside = (p: Point) => Math.abs((p[0] - from[0]) * dir[1] - (p[1] - from[1]) * dir[0])
+      const reached = project.walls.flatMap((w): number[] => {
+        if (w.id === wall.id) return []
+        const d = direction(w.a, w.b)
+        // Continuação da mesma parede, do outro lado do vão.
+        if (Math.abs(dir[0] * d[1] - dir[1] * d[0]) < 0.1) return [w.a, w.b].filter((p) => aside(p) <= wall.thickness).map(ahead)
+        const p = intersect(from, dir, w.a, d)!
+        const { along } = locate(w, p)
+        return along >= -CORNER && along <= lengthOf(w) + CORNER ? [ahead(p)] : []
+      })
+      const length = Math.min(...reached.filter((t) => t > 0))
+      return length >= MIN_OPENING && length <= MAX_GAP ? [{ wall, end, from, to: add(from, dir, length) }] : []
+    }))
+}
+
+/** O vão aberto em que o ponto está, e a distância até o meio da espessura que a parede teria ali. */
+function gapAt(project: Project, point: Point, reach: number): { gap: Gap; distance: number } | null {
+  return openGaps(project)
+    .map((gap) => ({ gap, distance: locate({ id: '', a: gap.from, b: gap.to, thickness: 0 }, point).distance }))
+    .filter(({ distance }) => distance <= reach)
+    .sort((p, q) => p.distance - q.distance)[0] ?? null
+}
+
+const isParallel = (a: Point, b: Point, c: Point, d: Point) => {
+  const [u, v] = [direction(a, b), direction(c, d)]
+  return Math.abs(u[0] * v[1] - u[1] * v[0]) < 0.35
+}
+
+/**
+ * Encolhe um pouco a porta ou janela em que a parede nova encostaria, para sobrar o batente entre as duas.
+ * Acontece quando dois vãos se encontram na mesma quina: o primeiro a ser fechado ocupa o canto inteiro.
+ */
+const leaveJamb = (project: Project, at: Point, thickness: number): Project => ({
+  ...project,
+  openings: project.openings.map((o) => {
+    const { along, distance } = locate(project.walls.find((w) => w.id === o.wall)!, at)
+    const [low, high] = [Math.floor(along - thickness / 2), Math.ceil(along + thickness / 2)]
+    let [start, end] = [o.offset, o.offset + o.width]
+    if (distance > TOUCH || high <= start || low >= end) return o
+    if (high - start < end - low) start = high
+    else end = low
+    return o.width - (end - start) > CORNER || end - start < MIN_OPENING ? o : { ...o, offset: start, width: end - start }
+  }),
+})
+
+/** Completa a parede até o outro lado do vão e põe a porta ou janela ali. `drawn` é o trecho riscado, se a pessoa riscou. */
+function fillGap(before: Project, { wall, end, from, to }: Gap, type: Opening['type'], at: Point, drawn?: [Point, Point]): Edit {
+  const project = leaveJamb(before, to, wall.thickness)
+  const moved: Moved = new Map([[wall.id, { a: wall.a, b: wall.b, [end]: rounded(to) }]])
+  const closed = withLimits(project, closeCorners(project, { ...wall, ...moved.get(wall.id)! }, moved, TOUCH), wall.id)
+  if (!closed.ok) return closed
+  const whole = closed.project.walls.find((w) => w.id === wall.id)!
+  const place = (points: Point[]) => points.map((p) => locate(whole, p).along).sort((p, q) => p - q)
+  const [first, last] = place([from, to])
+  let [start, end_] = gaps(closed.project, whole)
+    .map(([s, e]): Range => [Math.max(s, Math.ceil(first)), Math.min(e, Math.floor(last))])
+    .reduce((best, g) => (g[1] - g[0] > best[1] - best[0] ? g : best))
+  if (drawn) {
+    // Quem riscou quase o vão todo quis o vão todo.
+    const [s, e] = place(drawn)
+    if (s - start > CORNER) start = round(s)
+    if (end_ - e > CORNER) end_ = round(e)
+  } else if (type === 'door' && end_ - start > WIDEST_LEAF) {
+    start = Math.max(start, Math.min(end_ - WIDE_LEAF, round(locate(whole, at).along - WIDE_LEAF / 2)))
+    end_ = start + WIDE_LEAF
+  }
+  return insertOpening(closed.project, type, whole, start, end_ - start)
+}
+
+/**
+ * Põe uma porta ou janela onde a pessoa tocou: no vão aberto entre duas paredes, que se completa,
+ * ou na parede mais próxima, no trecho livre em que ela couber.
+ */
 export function addOpening(project: Project, type: Opening['type'], point: Point, reach: number): Edit {
   const near = nearestWall(project, point)
-  if (!near || near.distance > reach) return fail('Toque em cima de uma parede')
+  const open = gapAt(project, point, Math.max(reach, CORNER))
+  // Encostado num vão, quem escolheu "Porta" quer fechá-lo, mesmo que o toque pegue a beira de uma parede.
+  const wins = open && (type === 'window' ? open.distance < near!.distance : open.distance <= Math.max(near!.distance, open.gap.wall.thickness))
+  if (wins) return fillGap(project, open.gap, type, point)
+  if (!near || near.distance > reach) return fail('Toque em cima de uma parede ou no vão entre duas')
   const { wall, along } = near
   const size = { ...NEW_OPENING[type] }
-  if (wall.height && wall.height < size.sill + size.height) return fail('Mureta não pode ter porta nem janela')
 
   const free = gaps(project, wall)
   let offset = fit(free, along, size.width)
@@ -558,6 +652,57 @@ export function addOpening(project: Project, type: Opening['type'], point: Point
     ;[offset, size.width] = [start, end - start] as [number, typeof size.width]
   }
 
+  return insertOpening(project, type, wall, offset, size.width)
+}
+
+/** Porta ou janela riscada de uma ponta à outra: na parede, no vão aberto ou onde ainda não há parede. */
+export function drawOpening(project: Project, type: Opening['type'], from: Point, to: Point, reach: number): Edit {
+  const middle: Point = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
+  if (Math.hypot(to[0] - from[0], to[1] - from[1]) < MIN_WALL) return addOpening(project, type, middle, reach)
+  const near = nearestWall(project, middle)
+  const far = Math.max(reach, CORNER)
+  const open = gapAt(project, middle, far)
+  if (open && open.distance < near!.distance && isParallel(from, to, open.gap.from, open.gap.to)) {
+    return fillGap(project, open.gap, type, middle, [from, to])
+  }
+  if (near && near.distance <= far && isParallel(from, to, near.wall.a, near.wall.b)) {
+    const { wall, along } = near
+    const free = gaps(project, wall).find(([start, end]) => along >= start && along <= end)
+    if (!free) return fail('Já existe algo nesse trecho da parede')
+    const [start, end] = [from, to].map((p) => round(locate(wall, p).along)).sort((p, q) => p - q)
+    const range = [Math.max(free[0], start), Math.min(free[1], end)]
+    if (range[1] - range[0] < MIN_OPENING) return fail('Não há espaço livre nesse trecho da parede')
+    return insertOpening(project, type, wall, range[0], range[1] - range[0])
+  }
+
+  // Ali não há parede nem ponta solta: cria a parede do vão, desde que ela ligue duas outras.
+  const built = addWall(project, from, to, Math.max(far, MIN_WALL))
+  const wall = built.ok && built.project.walls.find((w) => w.id === built.id)!
+  if (!built.ok || !wall || isLoose(limitsOf(built.project), wall, 'a') || isLoose(limitsOf(built.project), wall, 'b')) {
+    return fail('Risque em cima de uma parede ou no vão entre duas')
+  }
+  const [start, end] = gaps(built.project, wall).reduce<Range>((best, g) => (g[1] - g[0] > best[1] - best[0] ? g : best), [0, 0])
+  if (end - start < MIN_OPENING) return fail('Esse vão é estreito demais')
+  return insertOpening(built.project, type, wall, start, end - start)
+}
+
+/** Estica ou encolhe a porta ou janela por uma das pontas; a outra fica parada. */
+export function moveOpeningEnd(project: Project, id: string, end: 'a' | 'b', to: Point): Edit {
+  const opening = project.openings.find((o) => o.id === id)!
+  const wall = project.walls.find((w) => w.id === opening.wall)!
+  const middle = opening.offset + opening.width / 2
+  const [low, high] = gaps(project, wall, id).find(([start, stop]) => middle >= start && middle <= stop) ?? [opening.offset, opening.offset + opening.width]
+  const stop = opening.offset + opening.width
+  const at = round(locate(wall, to).along)
+  const [start, finish] = end === 'a'
+    ? [Math.max(low, Math.min(stop - MIN_OPENING, at)), stop]
+    : [opening.offset, Math.min(high, Math.max(opening.offset + MIN_OPENING, at))]
+  return done({ ...project, openings: project.openings.map((o) => (o.id === id ? { ...o, offset: start, width: finish - start } : o)) }, id)
+}
+
+function insertOpening(project: Project, type: Opening['type'], wall: Wall, offset: number, width: number): Edit {
+  const size = { ...NEW_OPENING[type], width }
+  if (wall.height && wall.height < size.sill + size.height) return fail('Mureta não pode ter porta nem janela')
   const base = { id: newId(project, type === 'window' ? 'janela' : 'porta'), wall: wall.id, offset, ...size }
   let opening: Opening
   if (type === 'door') {
@@ -635,7 +780,8 @@ export function setRoom(project: Project, id: string, change: { name?: string; t
     if (r.id !== id) return r
     const next = { ...r, ...change }
     // Trocar o tipo troca o nome, a não ser que a pessoa já tenha dado um nome próprio.
-    if (change.type && r.name.startsWith(ROOM_LABELS[r.type])) next.name = freeName(project, ROOM_LABELS[change.type], id)
+    const isDefault = [ROOM_LABELS[r.type], r.type === 'bedroom' && 'Dormitório'].includes(r.name.replace(/ \d+$/, ''))
+    if (change.type && isDefault) next.name = freeName(project, ROOM_LABELS[change.type], id)
     if (change.point) next.point = [round(change.point[0]), round(change.point[1])]
     return next
   })

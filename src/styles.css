@@ -101,6 +101,30 @@ button { font: inherit; color: inherit; }
   border-radius: 50%; pointer-events: none;
 }
 @media (pointer: coarse) { .joystick { display: block; } }
+.walk-arrows {
+  position: fixed; right: 18px; bottom: 18px; z-index: 14;
+  display: grid; grid-template: repeat(2, 48px) / repeat(3, 48px); gap: 6px;
+}
+.walk-arrows button {
+  font-size: 16px; cursor: pointer; touch-action: none; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(6px);
+}
+.walk-arrows button:hover { border-color: var(--accent); }
+.walk-arrows button:active { background: var(--accent); color: #2a1d12; }
+.walk-arrows .ArrowUp { grid-area: 1 / 2; }
+.walk-arrows .ArrowLeft { grid-area: 2 / 1; }
+.walk-arrows .ArrowDown { grid-area: 2 / 2; }
+.walk-arrows .ArrowRight { grid-area: 2 / 3; }
+@media (pointer: coarse) { .walk-arrows { display: none; } }
+.walk-help {
+  position: fixed; left: 50%; bottom: 90px; z-index: 13; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 6px; width: max-content; max-width: min(92vw, 460px); padding: 16px 22px;
+  background: var(--panel); border: 1px solid var(--accent); border-radius: 16px;
+  text-align: center; font-size: 14.5px; backdrop-filter: blur(8px); pointer-events: none;
+}
+.walk-help strong { font-size: 19px; color: var(--accent); }
+.walk-help kbd { padding: 1px 7px; font: inherit; font-weight: 600; background: rgba(255, 255, 255, 0.14); border-radius: 5px; }
+@media (pointer: coarse) { .walk-help { bottom: 215px; } }
 
 .hud b { color: var(--accent); }
 .hud .touch { display: none; }
@@ -163,14 +187,16 @@ button { font: inherit; color: inherit; }
 /* A imagem inteira cabe sempre: a largura segue a altura que sobra na tela. */
 .plan { position: relative; width: min(100%, calc((100dvh - 90px) * var(--ratio))); }
 .plan-frame { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; touch-action: none; }
-.plan-frame:is(.door, .sliding-door, .window, .wall, .room) { cursor: crosshair; }
+.plan-frame:is(.door, .sliding-door, .window, .wall, .room, .line) { cursor: crosshair; }
 .plan-content { position: absolute; inset: 0; transform-origin: 0 0; }
 .plan img, .plan svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .plan svg :focus { outline: none; }
 .plan svg :focus-visible, .plan svg :focus-visible polygon { stroke: #c2185b; stroke-width: 6px; }
-.zoom { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
+/* Embaixo da foto, e não em cima: ali elas tapariam um canto da planta. No toque, a pinça já aproxima. */
+.zoom { position: absolute; right: 0; top: calc(100% + 7px); display: flex; gap: 6px; }
+@media (pointer: coarse) { .zoom { display: none; } }
 .zoom button {
-  width: 40px; height: 40px; font-size: 20px; line-height: 1; cursor: pointer;
+  width: 44px; height: 32px; font-size: 20px; line-height: 1; cursor: pointer;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
 }
 .zoom button:disabled { opacity: 0.45; }
@@ -178,6 +204,37 @@ button { font: inherit; color: inherit; }
   position: absolute; left: 8px; top: 8px; margin: 0; padding: 6px 10px; font-size: 13px;
   background: var(--panel); border-radius: 8px; pointer-events: none;
 }
+/* Fica ao lado do toque, sem sair da foto na largura. */
+.callout {
+  --half: min(130px, 50%);
+  position: absolute; z-index: 5; width: max-content; max-width: 260px; padding: 9px 12px; font-size: 13.5px;
+  left: clamp(var(--half), var(--x), 100% - var(--half)); transform: translate(-50%, calc(-100% - 16px));
+  background: #18161b; border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.callout.below { transform: translate(-50%, 16px); }
+.callout[role='alert'] { pointer-events: none; }
+.callout[role='group'] { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 260px; }
+.callout strong { grid-column: 1 / -1; }
+.callout button {
+  min-height: 40px; padding: 4px; font-size: 12.5px; line-height: 1.15; cursor: pointer;
+  background: rgba(255, 255, 255, 0.09); border: 1px solid var(--line); border-radius: 8px;
+}
+.callout button:hover { background: var(--accent); color: #2a1d12; }
+.plan .scale-line line { stroke: #c2185b; }
+.plan .scale-line circle { fill: #fff; stroke: #c2185b; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.steps button {
+  display: flex; align-items: center; gap: 7px; padding: 7px 8px; font-size: 13px; cursor: pointer;
+  background: none; border: 1px solid var(--line); border-radius: 9px; color: var(--muted);
+}
+.steps button:disabled { opacity: 0.45; cursor: not-allowed; }
+.steps i {
+  flex: none; display: grid; place-items: center; width: 20px; height: 20px; font-style: normal; font-size: 11.5px;
+  background: rgba(255, 255, 255, 0.1); border-radius: 50%;
+}
+.steps .done i { background: #3d7a55; color: #fff; }
+.steps [aria-current] { color: var(--ink); border-color: var(--accent); }
+.steps [aria-current] i { background: var(--accent); color: #2a1d12; font-weight: 700; }
 .plan .wall { fill: rgba(240, 120, 40, 0.42); stroke: #d9601a; }
 .plan .door { fill: #2f8f5b; }
 .plan .window { fill: #2f7fd0; }

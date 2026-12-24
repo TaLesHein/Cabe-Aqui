@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import apartamento32 from '../data/apartamento-32m2.json'
 import apartamento38 from '../data/apartamento-38m2.json'
-import { BODY_RADIUS, clearance, entranceOf, entranceViewpoint, obstacles, roomAreas, roomAt, step, viewpoint } from './collision'
+import { BODY_RADIUS, clearance, entranceOf, entranceViewpoint, findPath, obstacles, roomAreas, roomAt, step, viewpoint } from './collision'
 import { wallPieces, type DoorStates } from './openings'
 import { projectSchema, type Point, type Project } from './schema'
 
@@ -52,6 +52,30 @@ describe.each([
     expect(reachableRooms(project, entry, {})).toEqual(all)
   })
 
+  it('acha o caminho da entrada até cada cômodo sem encostar em nada', () => {
+    const solid = obstacles(project, {})
+    for (const room of project.rooms) {
+      const { position } = viewpoint(project, room, solid)
+      const path = findPath(entry, position, solid)
+      expect(path.at(-1), room.id).toEqual(position)
+      let from = entry
+      for (const to of path) {
+        for (let k = 0; k <= 1; k += 0.05) {
+          const p: Point = [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k]
+          expect(clearance(p, solid), room.id).toBeGreaterThan(BODY_RADIUS - 10)
+        }
+        from = to
+      }
+    }
+  })
+
+  it('com a porta fechada, vai até o mais perto que der', () => {
+    const closed = obstacles(project, Object.fromEntries(project.openings.map((o) => [o.id, false])))
+    const bedroom = project.rooms.find((r) => r.type === 'bedroom')!
+    const end = findPath(entry, bedroom.point, closed).at(-1) ?? entry
+    expect(roomAt(roomAreas(project), end)?.id).not.toBe(bedroom.id)
+  })
+
   it.each(project.openings.filter((o) => o.type !== 'window' && o.id !== 'entrada').map((o) => o.id))(
     '%s fechada isola um cômodo',
     (id) => {
@@ -88,4 +112,12 @@ it('deixa sair quando a porta fecha sobre a pessoa', () => {
   const door: Point[] = [[0, 0], [800, 0], [800, 150], [0, 150]]
   expect(step([400, 100], [0, 50], [door])).toEqual([400, 150])
   expect(step([400, 100], [0, -50], [door])).toEqual([400, 100])
+})
+
+it('porta encostada na quina, que deixa um pedaço de parede de largura zero, não prende a pessoa', () => {
+  const sliver: Point[] = [[1000, 0], [1000, 0], [1000, 150], [1000, 150]]
+  expect(clearance([0, 0], [sliver])).toBe(1000)
+  expect(step([0, 0], [25, 0], [sliver])).toEqual([25, 0])
+  // Encostada nele, continua sem atravessar.
+  expect(step([1000 - BODY_RADIUS, 0], [25, 0], [sliver])).toEqual([1000 - BODY_RADIUS, 0])
 })

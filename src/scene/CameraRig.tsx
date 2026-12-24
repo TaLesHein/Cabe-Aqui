@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { entranceViewpoint, obstacles, roomAreas, roomAt, step, viewpoint } from '../model/collision'
+import { entranceViewpoint, findPath, obstacles, roomAreas, roomAt, step, viewpoint } from '../model/collision'
 import { projectBounds } from '../model/geometry'
 import type { Point, Project } from '../model/schema'
 import { useViewer } from '../store'
@@ -25,6 +25,10 @@ const START_PITCH = -0.1
 const BOB_HEIGHT = 0.012
 const BOB_RATE = 5.5
 const DEAD_ZONE = 0.05
+/** Distância, em mm, em que um ponto do caminho conta como alcançado. */
+const ARRIVED = 60
+/** Tempo parada, em segundos, até desistir de um caminho que ficou bloqueado. */
+const GIVE_UP = 0.6
 
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
@@ -65,6 +69,10 @@ export function CameraRig({ project }: { project: Project }) {
     const { width, height } = getState().size
     return overviewFor(projectBounds(project), toMeters(project.ceilingHeight), width, height)
   }, [project, portrait, getState])
+  /** Caminho até o ponto clicado: os próximos pontos e há quanto tempo a pessoa não sai do lugar. */
+  const route = useRef<{ points: Point[]; stuck: number; turns: boolean }>({ points: [], stuck: 0, turns: true })
+  const marker = useRef<THREE.Mesh>(null)
+
   const walls = useMemo(
     () => obstacles(hasFurniture ? project : { ...project, furniture: [] }, doors),
     [project, doors, hasFurniture],
@@ -109,6 +117,7 @@ export function CameraRig({ project }: { project: Project }) {
     const w = walker.current
     w.active = false
     walkInput.clear()
+    route.current.points = []
     const from = { position: camera.position.clone(), quaternion: camera.quaternion.clone(), fov: camera.fov }
 
     const { mode, startRoom, set } = useViewer.getState()
@@ -153,6 +162,8 @@ export function CameraRig({ project }: { project: Project }) {
     const onMove = (e: PointerEvent) => {
       if (e.pointerId !== look?.id || !walker.current.active) return
       const w = walker.current
+      // Quem está olhando em volta escolhe para onde olha; o caminho não vira mais a cabeça dela.
+      if (Math.hypot(e.clientX - look.x, e.clientY - look.y) > 2) route.current.turns = false
       w.yaw -= (e.clientX - look.x) * LOOK_SPEED
       w.pitch = THREE.MathUtils.clamp(w.pitch - (e.clientY - look.y) * LOOK_SPEED, -MAX_PITCH, MAX_PITCH)
       look.x = e.clientX
@@ -188,6 +199,11 @@ export function CameraRig({ project }: { project: Project }) {
   }, [canvas])
 
   useFrame((_, delta) => {
+    if (marker.current) {
+      const goal = walker.current.active ? route.current.points.at(-1) : undefined
+      marker.current.visible = goal !== undefined
+      if (goal) marker.current.position.set(toMeters(goal[0]), 0.012, toMeters(goal[1]))
+    }
     const dt = Math.min(delta, 0.05)
     const move = transition.current
     if (move) {
@@ -221,7 +237,26 @@ export function CameraRig({ project }: { project: Project }) {
 
     let targetX = 0
     let targetZ = 0
-    if (Math.abs(forward) > DEAD_ZONE || Math.abs(sideways) > DEAD_ZONE) {
+    const r = route.current
+    if (walkInput.goTo) {
+      Object.assign(r, { points: findPath(w.position, walkInput.goTo, walls), stuck: 0, turns: true })
+      walkInput.goTo = null
+    }
+    const isSteering = Math.abs(forward) > DEAD_ZONE || Math.abs(sideways) > DEAD_ZONE
+    if (isSteering) r.points = []
+    while (r.points.length && Math.hypot(r.points[0][0] - w.position[0], r.points[0][1] - w.position[1]) < ARRIVED) r.points.shift()
+    if (r.points.length) {
+      const [dx, dy] = [toMeters(r.points[0][0] - w.position[0]), toMeters(r.points[0][1] - w.position[1])]
+      const distance = Math.hypot(dx, dy)
+      // Freia ao chegar a cada ponto, para não passar dele nem cortar a quina.
+      const pace = Math.min(WALK_SPEED * RUN_FACTOR * 0.7, 0.25 + distance * 3)
+      targetX = (dx / distance) * pace
+      targetZ = (dy / distance) * pace
+      if (r.turns && distance > 0.25) {
+        const turn = Math.atan2(-dx, -dy) - w.yaw
+        w.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-3 * dt))
+      }
+    } else if (isSteering) {
       // Na diagonal, a soma não pode passar da velocidade normal.
       const length = Math.max(1, Math.hypot(forward, sideways))
       targetX = ((-Math.sin(w.yaw) * forward + Math.cos(w.yaw) * sideways) / length) * speed
@@ -236,6 +271,12 @@ export function CameraRig({ project }: { project: Project }) {
     // O balanço segue o que a pessoa andou de fato: encostada na parede, a câmera não treme.
     const walked = toMeters(Math.hypot(w.position[0] - before[0], w.position[1] - before[1]))
     w.bob += walked * BOB_RATE
+    if (walked > 0.001 && (isSteering || r.points.length)) {
+      if (!useViewer.getState().hasWalked) useViewer.getState().setHasWalked()
+    }
+    // Uma porta fechada no meio do caminho, por exemplo.
+    r.stuck = r.points.length && walked < 0.1 * dt ? r.stuck + dt : 0
+    if (r.stuck > GIVE_UP) r.points = []
     const bob = Math.sin(w.bob) * BOB_HEIGHT * Math.min(walked / dt / WALK_SPEED, 1.6)
 
     camera.position.set(toMeters(w.position[0]), EYE_HEIGHT + bob, toMeters(w.position[1]))
@@ -246,5 +287,10 @@ export function CameraRig({ project }: { project: Project }) {
     if (name && name !== roomName) setRoomName(name)
   }
 
-  return null
+  return (
+    <mesh ref={marker} rotation-x={-Math.PI / 2} visible={false}>
+      <ringGeometry args={[0.13, 0.19, 32]} />
+      <meshBasicMaterial color="#e8803a" transparent opacity={0.85} depthWrite={false} />
+    </mesh>
+  )
 }

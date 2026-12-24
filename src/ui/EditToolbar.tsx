@@ -5,28 +5,33 @@ import {
 } from '../model/editing'
 import { axisOf } from '../model/correction'
 import type { Project, Room } from '../model/schema'
-import type { Reference } from './CheckScreen'
+import type { Reference } from '../reader/manual'
+import type { Reading } from '../reader/reading'
 import { formatNumber, parseMeters } from './format'
 import type { Tool } from './PlanOverlay'
+import { STEPS, type Step } from './steps'
 
 const TOOLS: { tool: Tool; name: string; hint: string }[] = [
-  { tool: 'select', name: 'Escolher', hint: 'Toque numa peça para escolher e arraste para mover. Na parede escolhida, puxe as bolinhas das pontas para esticar ou inclinar.' },
-  { tool: 'door', name: 'Porta', hint: 'Toque na parede onde fica a porta.' },
-  { tool: 'sliding-door', name: 'Porta de correr', hint: 'Toque na parede onde fica a porta de correr.' },
-  { tool: 'window', name: 'Janela', hint: 'Toque na parede onde fica a janela.' },
-  { tool: 'wall', name: 'Parede', hint: 'Arraste de uma ponta à outra da parede, em qualquer ângulo. As pontas em vermelho ainda não encostam em nada.' },
-  { tool: 'room', name: 'Cômodo', hint: 'Toque no meio de cada cômodo e escolha o tipo dele.' },
+  { tool: 'select', name: 'Ajustar', hint: 'Toque numa peça para escolher e arraste para mover. Puxe as bolinhas das pontas para esticar; numa parede, também inclinam.' },
+  { tool: 'door', name: 'Porta', hint: 'Toque no vão onde fica a porta, ou arraste de uma ponta à outra dele. A que dá para fora do apartamento vira a entrada.' },
+  { tool: 'sliding-door', name: 'Porta de correr', hint: 'Toque no vão onde fica a porta de vidro, ou arraste de uma ponta à outra dele.' },
+  { tool: 'window', name: 'Janela', hint: 'Arraste de uma ponta à outra da janela na foto. Um toque só cria uma de 1,20 m.' },
+  { tool: 'wall', name: 'Parede', hint: 'Arraste de uma ponta à outra de cada parede. Onde há porta, tanto faz parar no vão ou passar direto. Em vermelho, as pontas soltas.' },
+  { tool: 'room', name: 'Cômodo', hint: 'Toque no meio de cada cômodo e diga qual é.' },
   { tool: 'erase', name: 'Apagar', hint: 'Toque no que quer apagar. Portas, janelas, medidas e móveis de uma parede saem junto com ela.' },
   { tool: 'fit', name: 'Encaixar', hint: 'O desenho inteiro saiu do lugar? Arraste os quatro pontos até as paredes encaixarem.' },
 ]
 
-const REFERENCE_HINT =
-  'Escolha um cômodo retangular, quanto maior melhor. Leve os quatro pontos até os cantos de dentro dele e digite as medidas escritas na planta.'
+const LINE_HINT =
+  'Ache uma medida escrita na planta, quanto maior melhor. Arraste sobre a foto de uma ponta à outra dela e digite o número. As outras medidas saem dessa.'
+const CORNERS_HINT =
+  'Escolha um só cômodo retangular, o maior deles. Leve os quatro pontos até os cantos de dentro dele e digite as medidas escritas na planta.'
 
 type Props = {
-  project: Project
+  step: Step
+  reading: Reading
   tool: Tool
-  /** Medidas do cômodo de referência; null quando a planta veio de uma leitura. */
+  /** De onde vem a escala; null quando a planta veio de uma leitura. */
   reference: Reference | null
   selection: Selection | null
   canUndo: boolean
@@ -40,15 +45,17 @@ type Props = {
 
 /** Ferramentas de conserto e as opções da peça escolhida. */
 export function EditToolbar(props: Props) {
-  const { project, tool, reference, selection, canUndo, canRedo, onTool, onReference, onEdit, onUndo, onRedo } = props
-  // Sem escala, uma parede desenhada não teria tamanho real.
-  const isScaled = !reference || (reference.width !== null && reference.depth !== null)
+  const { step, reading, tool, reference, selection, canUndo, canRedo, onTool, onReference, onEdit, onUndo, onRedo } = props
+  const { project } = reading
+  const { tools } = STEPS.find((s) => s.step === step)!
+  const hint = tool !== 'fit' || !reference ? TOOLS.find((t) => t.tool === tool)!.hint : reference.kind === 'line' ? LINE_HINT : CORNERS_HINT
   return (
     <>
+      <p className="hint">{hint}</p>
       <div className="tools" role="group" aria-label="Ferramentas">
-        {TOOLS.map((t) => (
-          <button className="btn" key={t.tool} aria-pressed={tool === t.tool} disabled={!isScaled && t.tool !== 'fit'} onClick={() => onTool(t.tool)}>
-            {t.tool === 'fit' && reference ? 'Escala' : t.name}
+        {tools.length > 1 && tools.map((item) => (
+          <button className="btn" key={item} aria-pressed={tool === item} onClick={() => onTool(item)}>
+            {TOOLS.find((t) => t.tool === item)!.name}
           </button>
         ))}
         <div className="choices">
@@ -56,21 +63,54 @@ export function EditToolbar(props: Props) {
           <button className="btn" aria-label="Refazer" title="Refazer" disabled={!canRedo} onClick={onRedo}>↷</button>
         </div>
       </div>
-      <p className="hint">{tool === 'fit' && reference ? REFERENCE_HINT : TOOLS.find((t) => t.tool === tool)!.hint}</p>
-      {tool === 'fit' && reference && (
+      {tool === 'fit' && reference?.kind === 'line' && reference.line && (
+        <section className="inspector">
+          <h2>Que número está escrito aí?</h2>
+          <Field
+            key={reference.length === null ? 'new' : 'set'}
+            label="Medida riscada"
+            value={reference.length}
+            min={500}
+            autoFocus={reference.length === null}
+            onChange={(length) => onReference({ ...reference, length })}
+          />
+          <p className="hint">Pode ser em metros (2,70) ou em centímetros (270).</p>
+          {reference.length !== null && <PhotoSize reading={reading} />}
+        </section>
+      )}
+      {tool === 'fit' && reference?.kind === 'corners' && (
         <section className="inspector">
           <h2>Cômodo de referência</h2>
           <Field label="Largura" value={reference.width} min={500} onChange={(width) => onReference({ ...reference, width })} />
           <Field label="Profundidade" value={reference.depth} min={500} onChange={(depth) => onReference({ ...reference, depth })} />
-          {/* Nunca apagado: o toque nele é que tira a pessoa do último campo e confirma a medida. */}
-          <button className="btn primary" onClick={() => isScaled && onTool('wall')}>Desenhar as paredes</button>
         </section>
+      )}
+      {tool === 'fit' && reference && project.walls.length === 0 && (
+        <button
+          className="link"
+          onClick={() => onReference(reference.kind === 'line'
+            ? { kind: 'corners', width: null, depth: null }
+            : { kind: 'line', line: null, length: null })}
+        >
+          {reference.kind === 'line' ? 'A foto está torta ou de lado?' : 'Voltar a riscar uma medida só'}
+        </button>
       )}
       {tool === 'erase' && project.walls.length > 0 && (
         <button className="btn danger" onClick={() => onEdit(clearPlan(project), null)}>Apagar tudo e recomeçar</button>
       )}
       {selection && <Inspector key={`${selection.kind}-${selection.id}`} project={project} selection={selection} onEdit={onEdit} />}
     </>
+  )
+}
+
+/** Um número errado na escala aparece logo aqui, antes de a planta inteira ser desenhada em cima dele. */
+function PhotoSize({ reading }: { reading: Reading }) {
+  const [width, depth] = reading.anchors[2].plan
+  const isOdd = Math.max(width, depth) > 40000 || Math.max(width, depth) < 3000
+  return (
+    <p className={isOdd ? 'notice tight' : 'hint'}>
+      Assim, a foto inteira mede {formatNumber(width)} × {formatNumber(depth)} m.{isOdd && ' Confira o número digitado.'}
+    </p>
   )
 }
 
@@ -163,28 +203,30 @@ function Inspector({ project, selection, onEdit }: { project: Project; selection
 const count = (n: number, one: string, many: string) => (n === 0 ? null : `${n} ${n === 1 ? one : many}`)
 
 /** Medida em metros. Só vale ao sair do campo ou apertar Enter, para não reagir a cada tecla. */
-function Field({ label, value, min, max = Infinity, onChange }: {
+function Field({ label, value, min, max = Infinity, autoFocus, onChange }: {
   label: string
   /** Null enquanto a pessoa não digitou. */
   value: number | null
   min: number
   max?: number
+  autoFocus?: boolean
   onChange: (mm: number) => void
 }) {
   const [text, setText] = useState<string | null>(null)
-  const typed = text === null ? value : parseMeters(text, min)
-  const wrong = !!text && (typed === null || typed > max)
+  const typed = text === null ? value : parseMeters(text, min, max)
+  const wrong = !!text && typed === null
   const save = () => {
     if (text && !wrong && typed !== null && typed !== value) onChange(typed)
     if (!wrong) setText(null)
   }
   return (
     <label className="field">
-      <span>{label}{wrong && <small>em metros, como {formatNumber(value ?? 3000)}</small>}</span>
+      <span>{label}{wrong && <small>escreva como {formatNumber(value ?? 2700)}</small>}</span>
       <input
         type="text"
         inputMode="decimal"
         autoComplete="off"
+        autoFocus={autoFocus}
         aria-invalid={wrong}
         value={text ?? (value === null ? '' : formatNumber(value))}
         onFocus={(e) => e.target.select()}

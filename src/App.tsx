@@ -5,7 +5,7 @@ import { projectSchema, type Project } from './model/schema'
 import { useViewer } from './store'
 import { blankDraft, CheckScreen, newDraft, type Draft } from './ui/CheckScreen'
 import { Hud } from './ui/Hud'
-import { Joystick } from './ui/Joystick'
+import { Joystick, WalkArrows } from './ui/Joystick'
 import { Panel } from './ui/Panel'
 import { UploadScreen } from './ui/UploadScreen'
 
@@ -49,6 +49,7 @@ export function App() {
           onUpload={startOver}
         />
         <Joystick />
+        <WalkArrows />
         <Hud />
       </>
     )

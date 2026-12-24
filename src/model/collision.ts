@@ -33,7 +33,11 @@ export function obstacles(project: Project, doors: DoorStates): Point[][] {
   return solid
 }
 
-/** Distância até a borda do contorno mais próximo; negativa quando o ponto está dentro dele. */
+/**
+ * Distância até a borda do contorno mais próximo; negativa quando o ponto está dentro dele.
+ * O `|| 1` cuida do lado de comprimento zero, que sobra na parede quando a porta encosta na quina:
+ * sem ele a conta daria 0/0 e nenhum passo seria aceito no apartamento inteiro.
+ */
 export function clearance([x, y]: Point, polygons: Point[][]): number {
   let nearest = Infinity
   for (const polygon of polygons) {
@@ -41,7 +45,7 @@ export function clearance([x, y]: Point, polygons: Point[][]): number {
     polygon.forEach(([px, py], i) => {
       const [qx, qy] = polygon[(i + 1) % polygon.length]
       const [ex, ey] = [qx - px, qy - py]
-      const k = Math.max(0, Math.min(1, ((x - px) * ex + (y - py) * ey) / (ex * ex + ey * ey)))
+      const k = Math.max(0, Math.min(1, ((x - px) * ex + (y - py) * ey) / (ex * ex + ey * ey || 1)))
       distance = Math.min(distance, Math.hypot(x - px - ex * k, y - py - ey * k))
     })
     nearest = Math.min(nearest, inside(polygon, [x, y]) ? -distance : distance)
@@ -57,7 +61,7 @@ function slantAt([x, y]: Point, polygons: Point[][]): Point | null {
     polygon.forEach((p, i) => {
       const q = polygon[(i + 1) % polygon.length]
       const [ex, ey] = [q[0] - p[0], q[1] - p[1]]
-      const k = Math.max(0, Math.min(1, ((x - p[0]) * ex + (y - p[1]) * ey) / (ex * ex + ey * ey)))
+      const k = Math.max(0, Math.min(1, ((x - p[0]) * ex + (y - p[1]) * ey) / (ex * ex + ey * ey || 1)))
       const distance = Math.hypot(x - p[0] - ex * k, y - p[1] - ey * k)
       if (distance >= nearest) return
       nearest = distance
@@ -86,6 +90,61 @@ export function step(from: Point, move: Point, polygons: Point[][]): Point {
     return go(from, along[0] * amount, along[1] * amount)
   }
   return from
+}
+
+const CELL = 100
+
+/** Dá para ir em linha reta de um ponto ao outro sem encostar em nada. */
+function isClear(from: Point, to: Point, polygons: Point[][]): boolean {
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1])
+  const steps = Math.ceil(length / 50)
+  for (let i = 1; i <= steps; i++) {
+    const k = i / steps
+    if (clearance([from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k], polygons) < BODY_RADIUS) return false
+  }
+  return true
+}
+
+/**
+ * Caminho a pé até o ponto, contornando paredes e móveis; se não der para chegar lá, até o lugar
+ * alcançável mais próximo. Espalha-se de quadrado em quadrado a partir da pessoa (busca em largura)
+ * e depois corta as voltas que dá para fazer em linha reta.
+ */
+export function findPath(from: Point, to: Point, polygons: Point[][]): Point[] {
+  if (isClear(from, to, polygons)) return [to]
+  const { minX, maxX, minY, maxY } = boundsOf([...polygons.flat(), from])
+  const at = ([i, j]: Point): Point => [from[0] + i * CELL, from[1] + j * CELL]
+  const previous = new Map<string, Point | null>([['0,0', null]])
+  const queue: Point[] = [[0, 0]]
+  let best: Point = [0, 0]
+  let nearest = Infinity
+  for (const cell of queue) {
+    const [x, y] = at(cell)
+    const distance = Math.hypot(x - to[0], y - to[1])
+    if (distance < nearest) [best, nearest] = [cell, distance]
+    if (distance < CELL) break
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const next: Point = [cell[0] + di, cell[1] + dj]
+      const key = next.join()
+      const [nx, ny] = at(next)
+      if (previous.has(key) || nx < minX || nx > maxX || ny < minY || ny > maxY) continue
+      if (clearance([nx, ny], polygons) < BODY_RADIUS) continue
+      previous.set(key, cell)
+      queue.push(next)
+    }
+  }
+  const cells: Point[] = []
+  for (let cell: Point | null = best; cell; cell = previous.get(cell.join())!) cells.unshift(at(cell))
+  if (isClear(cells.at(-1)!, to, polygons)) cells.push(to)
+
+  const path: Point[] = []
+  for (let i = 0; i < cells.length - 1; ) {
+    let far = cells.length - 1
+    while (far > i + 1 && !isClear(cells[i], cells[far], polygons)) far--
+    path.push(cells[far])
+    i = far
+  }
+  return path
 }
 
 export type RoomArea = { room: Room; area: Area }
