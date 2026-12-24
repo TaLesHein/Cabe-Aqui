@@ -302,6 +302,7 @@ button { font: inherit; color: inherit; }
   padding: 12px 0 calc(16px + env(safe-area-inset-bottom)); background: #18161b;
 }
 .check-actions .notice { margin: 0; }
+.check-actions .notice .btn { margin-top: 8px; }
 
 @media (max-width: 700px) {
   .check { display: flex; flex-direction: column; }

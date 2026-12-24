@@ -5,7 +5,9 @@ import { measureDimension } from '../model/geometry'
 import type { Point, Project } from '../model/schema'
 import { finishPlan, straighten } from '../model/straighten'
 import type { PlanImage } from '../reader/image'
-import { applyReference, blankReading, isScaled as hasScale, middleSquare, type Line, type Reference } from '../reader/manual'
+import {
+  applyReference, blankReading, cornersProblem, isScaled as hasScale, middleSquare, moveDrawing, type Line, type Reference,
+} from '../reader/manual'
 import type { Reading } from '../reader/reading'
 import { EditToolbar } from './EditToolbar'
 import { formatNumber, parseMeters } from './format'
@@ -41,6 +43,10 @@ const MAX_UNDO = 100
 const UNSCALED = {
   line: 'Risque uma medida escrita na planta e digite o número dela',
   corners: 'Digite as duas medidas do cômodo de referência',
+}
+const CORNERS = {
+  slanted: 'A casa vai sair torta: os quatro pontos da escala não formam um cômodo retangular, e a foto parece tirada de frente',
+  stretched: 'A casa vai sair esticada: a largura e a profundidade digitadas não combinam com os quatro pontos na foto',
 }
 /** Diferença entre o traço e a cota que já não é tremor da mão. */
 const DRAWING_GAP = 50
@@ -126,6 +132,10 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
     () => (isScaled ? planIssues(straightened) : [UNSCALED[reference.kind]]),
     [straightened, isScaled, reference],
   )
+  const problem = useMemo(
+    () => (isScaled && reference?.kind === 'corners' ? cornersProblem(image, reading) : null),
+    [image, reading, isScaled, reference],
+  )
   const warnings = useMemo(() => planWarnings(straightened), [straightened])
 
   const invalid = dimensions.filter((d) => d.name in typed && parseMeters(typed[d.name]) === null).map((d) => d.name)
@@ -154,7 +164,12 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
     onChange({ ...draft, checked: on ? [...checked, name] : checked.filter((c) => c !== name) })
   const moveAnchor = (index: number, position: Point, isStart: boolean) => {
     const anchors = reading.anchors.map((a, i) => (i === index ? { ...a, image: position } : a))
-    const next = { reading: { ...reading, anchors } }
+    // Quem desenhou sobre a foto não pode ver o desenho sair do lugar. Parte sempre do começo do arraste,
+    // para o arredondamento de cada passo não se somar.
+    const from = isStart ? reading : draft.past.at(-1)?.reading ?? reading
+    const moved = reference ? moveDrawing(from, anchors) : { ...reading, anchors }
+    if (!moved) return
+    const next = { reading: moved }
     // O arraste inteiro é um passo só no desfazer.
     if (isStart) change(next)
     else onChange({ ...draft, ...next })
@@ -165,6 +180,12 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
     // Só se troca de referência antes de desenhar, então os pontos podem voltar ao meio da foto.
     const from = next.kind === 'corners' && reference?.kind === 'line' ? { ...reading, anchors: middleSquare(image) } : reading
     change({ reference: next, reading: applyReference(from, next, image) })
+  }
+  /** Troca os quatro cantos pelo risco. O desenho fica onde está e se acerta quando a medida for digitada. */
+  const useLine = () => {
+    setStep('scale')
+    chooseTool('fit')
+    setReference({ kind: 'line', line: null, length: null })
   }
   const setLine = (line: Line, isNew: boolean) =>
     setReference({ kind: 'line', line, length: isNew || reference?.kind !== 'line' ? null : reference.length })
@@ -327,6 +348,12 @@ export function CheckScreen({ draft, onChange, onBack, onConfirm }: Props) {
         )}
 
         <div className="check-actions">
+          {problem && (
+            <div className="notice blocks" role="alert">
+              {CORNERS[problem]}. Risque uma medida só: o desenho que você já fez continua.
+              <button className="btn" onClick={useLine}>Riscar uma medida</button>
+            </div>
+          )}
           {showsIssues && issues.length > 0 && <p className="notice blocks" role="alert">{issues.join('. ')}.</p>}
           {showsIssues && isScaled && warnings.map((w) => <p className="notice tight" key={w}>{w}</p>)}
           {invalid.length > 0 && (

@@ -5,7 +5,7 @@ import { entranceViewpoint, findPath, obstacles, viewpoint } from './collision'
 import { correctDimensions } from './correction'
 import {
   addAllDimensions, addOpening, addRoom, addRoomDimensions, addWall, attachedTo, clearPlan, dragWall, looseEnds, moveOpening,
-  moveWall, moveWallEnd, pick, planIssues, planWarnings, remove, rescale, setOpening, setRoom, setWall, setWallLength,
+  moveWall, moveWallEnd, pick, planIssues, planWarnings, redraw, remove, setOpening, setRoom, setWall, setWallLength,
   drawOpening, moveOpeningEnd, straightenWall, type Edit,
 } from './editing'
 import { furnitureProblems } from './furniture'
@@ -505,10 +505,17 @@ describe('planta desenhada do zero', () => {
   it('mudar a escala leva portas e cômodos junto', () => {
     let p = ok(addRoom(draw(blank, square, 0), [2000, 1500])).project
     const door = ok(addOpening(p, 'door', [1000, 3000], 100))
-    p = rescale(door.project, 1.5, 2)
+    p = redraw(door.project, ([x, y]) => [x * 1.5, y * 2])!
     expect(wallOf(p, 'parede-1').b).toEqual([6000, 0])
     expect(p.rooms[0].point).toEqual([3000, 3000])
     expect(distance(centerOf(p, door.id), [1500, 6000])).toBeLessThan(5)
     expect(openingOf(p, door.id).width).toBe(800)
+  })
+
+  it('janela riscada na foto acompanha a escala nova', () => {
+    const p = draw(blank, square, 0)
+    const window = ok(drawOpening(p, 'window', [1000, 0], [3000, 0], 100))
+    const small = redraw(window.project, ([x, y]) => [x / 2, y / 2])!
+    expect(openingOf(small, window.id)).toMatchObject({ offset: 500, width: 1000 })
   })
 })

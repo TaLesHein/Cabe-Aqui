@@ -1,5 +1,6 @@
-import { rescale } from '../model/editing'
-import type { Point } from '../model/schema'
+import { redraw } from '../model/editing'
+import { projection, unprojection } from '../model/projection'
+import type { Point, Project } from '../model/schema'
 import type { PlanImage } from './image'
 import type { Reading } from './reading'
 
@@ -52,7 +53,6 @@ export function straightLine(image: Size, line: Line): Line {
 
 /** Aplica a referência à leitura. O que já foi desenhado continua no mesmo lugar da foto e muda de tamanho real. */
 export function applyReference(reading: Reading, reference: Reference, image: Size): Reading {
-  const old = reading.anchors[2].plan
   let anchors: Reading['anchors']
   if (reference.kind === 'line') {
     if (!reference.line || reference.length === null) return reading
@@ -61,8 +61,56 @@ export function applyReference(reading: Reading, reference: Reference, image: Si
     const plan = rectangle(reference.width ?? REFERENCE_SIZE, reference.depth ?? REFERENCE_SIZE)
     anchors = anchorsOf(plan, reading.anchors.map((a) => a.image))
   }
-  const [width, depth] = anchors[2].plan
-  return { project: rescale(reading.project, width / old[0], depth / old[1]), anchors }
+  return moveDrawing(reading, anchors) ?? reading
+}
+
+/** Troca a escala sem tirar o desenho de cima da foto: cada ponto vai à foto pela escala antiga e volta pela nova. */
+export function moveDrawing({ project, anchors: old }: Reading, anchors: Reading['anchors']): Reading | null {
+  const toPhoto = projection(old.map((a) => a.plan), old.map((a) => a.image))
+  const toPlan = unprojection(anchors.map((a) => a.plan), anchors.map((a) => a.image))
+  const moved = toPhoto && toPlan && redraw(project, (p) => toPlan(toPhoto(p)))
+  return moved && { project: moved, anchors }
+}
+
+/** Inclinação, em graus, em relação ao deitado ou ao em pé, o que estiver mais perto. */
+const tiltOf = (x: number, y: number) => (Math.atan2(Math.min(Math.abs(x), Math.abs(y)), Math.max(Math.abs(x), Math.abs(y))) * 180) / Math.PI
+const LEVEL = 3
+const SLANTED = 4
+/** Parte das paredes que precisa estar reta na foto para ela ser considerada de frente. */
+const MOSTLY = 0.8
+const MAX_STRETCH = 1.08
+
+/**
+ * Os quatro cantos só servem se forem de um retângulo de verdade. Marcados em volta de um apartamento
+ * em L, por exemplo, entortam a casa inteira. Dá para perceber porque a foto está de frente e eles, não.
+ */
+export function cornersProblem(image: Size, { project, anchors }: Reading): 'slanted' | 'stretched' | null {
+  const corners = anchors.map((a): Point => [a.image[0] * image.width, a.image[1] * image.height])
+  const sides = corners.map((p, i): Point => [corners[(i + 1) % 4][0] - p[0], corners[(i + 1) % 4][1] - p[1]])
+  const level = sides.filter((s) => tiltOf(...s) <= LEVEL).length
+  if (level === 4) {
+    const [width, depth] = anchors[2].plan
+    const ratio = width / Math.hypot(...sides[0]) / (depth / Math.hypot(...sides[1]))
+    return Math.max(ratio, 1 / ratio) > MAX_STRETCH ? 'stretched' : null
+  }
+  // Parede reta na foto prova que ela está de frente. Parede torta não prova o contrário: com os cantos
+  // errados, o próprio encaixe do desenho puxa os traços para a inclinação deles.
+  const isFrontal = level === 3 || (project.walls.length > 2 && wallsAreLevel(image, project, anchors))
+  return isFrontal && sides.some((s) => tiltOf(...s) > SLANTED) ? 'slanted' : null
+}
+
+function wallsAreLevel({ width, height }: Size, { walls }: Project, anchors: Reading['anchors']): boolean {
+  const toPhoto = projection(anchors.map((a) => a.plan), anchors.map((a) => a.image))
+  if (!toPhoto) return false
+  let [level, total] = [0, 0]
+  for (const { a, b } of walls) {
+    const [p, q] = [toPhoto(a), toPhoto(b)]
+    const [x, y] = [(q[0] - p[0]) * width, (q[1] - p[1]) * height]
+    const length = Math.hypot(x, y)
+    total += length
+    if (tiltOf(x, y) <= LEVEL) level += length
+  }
+  return level >= total * MOSTLY
 }
 
 /** Planta ainda vazia sobre a foto, para a pessoa desenhar por cima. Tem o mesmo formato de uma leitura. */

@@ -506,26 +506,32 @@ export function remove(project: Project, { kind, id }: Selection): Edit {
 export const clearPlan = (project: Project): Edit =>
   done({ ...project, walls: [], dividers: [], openings: [], rooms: [], dimensions: [], furniture: [] }, '')
 
-/** Muda a escala do desenho em cada direção. Espessuras e larguras de portas e janelas continuam as mesmas. */
-export function rescale(project: Project, kx: number, ky: number): Project {
-  const place = ([x, y]: Point): Point => rounded([x * kx, y * ky])
-  const stretch = <T extends Limit>(w: T): T => ({ ...w, a: place(w.a), b: place(w.b) })
-  const openings = project.openings.map((o) => {
-    const wall = project.walls.find((w) => w.id === o.wall)!
-    const length = lengthOf(stretch(wall))
-    const width = Math.min(o.width, Math.floor(length))
-    const center = ((o.offset + o.width / 2) * length) / lengthOf(wall)
-    return { ...o, width, offset: Math.round(Math.max(0, Math.min(Math.floor(length) - width, center - width / 2))) }
-  })
-  const next: Project = {
+/**
+ * Leva o desenho inteiro para outra escala, ponto a ponto. Porta e janela com o tamanho padrão, posto por um toque,
+ * continuam com ele; as riscadas sobre a foto acompanham a foto. Null se o desenho não couber na escala nova.
+ */
+export function redraw(project: Project, place: (point: Point) => Point): Project | null {
+  const move = <T extends Limit>(w: T): T => ({ ...w, a: rounded(place(w.a)), b: rounded(place(w.b)) })
+  const attempt = (keepsStandard: boolean) => done({
     ...project,
-    openings,
-    walls: project.walls.map(stretch),
-    dividers: project.dividers.map(stretch),
-    rooms: project.rooms.map((r) => ({ ...r, point: place(r.point) })),
-  }
-  const edit = done(next, '')
-  return edit.ok ? edit.project : project
+    walls: project.walls.map(move),
+    dividers: project.dividers.map(move),
+    rooms: project.rooms.map((r) => ({ ...r, point: rounded(place(r.point)) })),
+    openings: project.openings.map((o) => {
+      const wall = project.walls.find((w) => w.id === o.wall)!
+      const moved = move(wall)
+      const longest = Math.floor(lengthOf(moved))
+      const dir = direction(wall.a, wall.b)
+      const [start, end] = [o.offset, o.offset + o.width].map((along) =>
+        Math.max(0, Math.min(longest, Math.round(locate(moved, place(add(wall.a, dir, along))).along))))
+      if (!keepsStandard || o.width !== NEW_OPENING[o.type].width) return { ...o, offset: start, width: end - start }
+      const width = Math.min(o.width, longest)
+      return { ...o, width, offset: Math.round(Math.max(0, Math.min(longest - width, (start + end - width) / 2))) }
+    }),
+  }, '')
+  // Num apartamento que encolheu, duas portas de tamanho padrão podem se encostar.
+  const [first, second] = [attempt(true), attempt(false)]
+  return first.ok ? first.project : second.ok ? second.project : null
 }
 
 const nearestWall = (project: Project, point: Point) =>

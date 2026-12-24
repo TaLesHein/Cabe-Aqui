@@ -25,7 +25,7 @@ const TOOLS: { tool: Tool; name: string; hint: string }[] = [
 const LINE_HINT =
   'Ache uma medida escrita na planta, quanto maior melhor. Arraste sobre a foto de uma ponta à outra dela e digite o número. As outras medidas saem dessa.'
 const CORNERS_HINT =
-  'Escolha um só cômodo retangular, o maior deles. Leve os quatro pontos até os cantos de dentro dele e digite as medidas escritas na planta.'
+  'Só para foto tirada de lado. Escolha um cômodo retangular, e não o apartamento inteiro. Leve os quatro pontos até os cantos de dentro dele e digite as medidas escritas na planta.'
 
 type Props = {
   step: Step
@@ -85,7 +85,7 @@ export function EditToolbar(props: Props) {
           <Field label="Profundidade" value={reference.depth} min={500} onChange={(depth) => onReference({ ...reference, depth })} />
         </section>
       )}
-      {tool === 'fit' && reference && project.walls.length === 0 && (
+      {tool === 'fit' && reference && (reference.kind === 'corners' || project.walls.length === 0) && (
         <button
           className="link"
           onClick={() => onReference(reference.kind === 'line'
