@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { DoorStates } from './model/openings'
 
-export type Settings = { night: boolean; ceiling: boolean; dimensions: boolean; shadows: boolean }
+export type Settings = { night: boolean; ceiling: boolean; dimensions: boolean; shadows: boolean; furniture: boolean }
 
 type ViewerState = Settings & {
   mode: 'orbit' | 'walk'
@@ -26,6 +26,7 @@ export const useViewer = create<ViewerState>((set) => ({
   ceiling: false,
   dimensions: true,
   shadows: true,
+  furniture: true,
   mode: 'orbit',
   startRoom: null,
   cameraRequest: 0,

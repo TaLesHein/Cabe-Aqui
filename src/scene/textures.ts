@@ -72,3 +72,29 @@ export function tileFloorTexture(color: string): THREE.CanvasTexture {
   texture.anisotropy = 8
   return texture
 }
+
+/** Veio de madeira na vertical, para os planejados. */
+export function woodGrainTexture(color: string): THREE.CanvasTexture {
+  const size = 256
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const g = canvas.getContext('2d')!
+  const random = seededRandom(23)
+
+  g.fillStyle = color
+  g.fillRect(0, 0, size, size)
+  for (let i = 0; i < 90; i++) {
+    g.strokeStyle = random() > 0.4 ? `rgba(70,40,15,${0.04 + random() * 0.1})` : 'rgba(255,240,215,.08)'
+    g.lineWidth = 0.6 + random() * 2
+    const x = random() * size
+    g.beginPath()
+    g.moveTo(x, 0)
+    g.bezierCurveTo(x + (random() - 0.5) * 14, size / 3, x + (random() - 0.5) * 14, (size * 2) / 3, x + (random() - 0.5) * 6, size)
+    g.stroke()
+  }
+
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 8
+  return texture
+}

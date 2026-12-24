@@ -105,7 +105,7 @@ export const boundsOf = (points: Point[]): Bounds => {
   return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }
 }
 
-export const contains = (b: Bounds, [x, y]: Point) => x > b.minX && x < b.maxX && y > b.minY && y < b.maxY
+export const contains = (b: Bounds, [x, y]: Point) => x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY
 
 /**
  * Divide a planta numa grade cujas linhas passam pelas faces das paredes, então cada célula

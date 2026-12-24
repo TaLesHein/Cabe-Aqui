@@ -1,4 +1,5 @@
-import { add, clearDistance, contains, direction, freeArea, wallFootprint, type Bounds } from './geometry'
+import { furnitureFootprint, openLeaf } from './furniture'
+import { add, contains, direction, freeArea, type Bounds } from './geometry'
 import { isDoor, isDoorOpen, openingFootprint, wallPieces, type DoorStates } from './openings'
 import type { Point, Project, Room } from './schema'
 
@@ -7,7 +8,10 @@ export const BODY_RADIUS = 180
 /** Só bloqueia o que está na altura do corpo: a verga da porta não conta. */
 const BODY_HEIGHT = 1800
 
-/** Contornos que impedem a passagem: paredes, peitoris e folhas de porta fechadas. */
+/** Dá para pisar em cima, como num tapete. */
+const STEP_OVER = 50
+
+/** Contornos que impedem a passagem: paredes, peitoris, portas fechadas e móveis. */
 export function obstacles(project: Project, doors: DoorStates): Point[][] {
   const solid = project.walls
     .flatMap((w) => wallPieces(w, project))
@@ -20,6 +24,11 @@ export function obstacles(project: Project, doors: DoorStates): Point[][] {
     // Na porta de correr, a segunda metade é fixa: aberta, só a primeira metade passa.
     if (!open) solid.push(openingFootprint(door, wall))
     else if (door.type === 'sliding-door') solid.push(openingFootprint(door, wall, door.width / 2))
+  }
+
+  for (const item of project.furniture) {
+    const inTheWay = item.elevation < BODY_HEIGHT && item.height > STEP_OVER
+    if (inTheWay) solid.push(furnitureFootprint(item, project.walls.find((w) => w.id === item.wall)!))
   }
   return solid
 }
@@ -90,19 +99,56 @@ const DISTANCE_FROM_DOOR = 500
 export function entranceViewpoint(project: Project): { position: Point; look: Point } {
   const living = project.rooms.find((r) => r.type === 'living') ?? project.rooms[0]
   const entrance = entranceOf(project)
-  if (!entrance) return viewpoint(project, living)
+  if (!entrance) return viewpoint(project, living, obstacles(project, {}))
   const position = add(entrance.center, entrance.inward, DISTANCE_FROM_DOOR)
   return { position, look: direction(position, living.point) }
 }
 
-const DISTANCE_FROM_WALL = 350
+const GRID = 100
+const COMFORT = 80
 
-/** Onde a pessoa aparece ao entrar num cômodo: de costas para a parede, olhando o lado mais comprido. */
-export function viewpoint(project: Project, room: Room): { position: Point; look: Point } {
-  const footprints = [...project.walls, ...project.dividers].map((w) => wallFootprint(w, project.walls))
-  const directions: Point[] = [[0, -1], [0, 1], [-1, 0], [1, 0]]
-  const space = (dir: Point) => clearDistance(room.point, dir, footprints)
-  const look = directions.reduce((best, dir) => (space(dir) > space(best) ? dir : best))
-  const behind = space([-look[0], -look[1]])
-  return { position: add(room.point, look, -Math.max(0, behind - DISTANCE_FROM_WALL)), look }
+/**
+ * Onde a pessoa aparece ao escolher um cômodo: no canto livre mais afastado do meio dele,
+ * olhando para o meio. `polygons` são os obstáculos, então ela nunca nasce dentro de um móvel.
+ */
+export function viewpoint(project: Project, room: Room, polygons: Point[][]): { position: Point; look: Point } {
+  const areas = roomAreas(project)
+  const [x0, y0, x1, y1] = boundsOfRoom(areas, room)
+  const center: Point = [(x0 + x1) / 2, (y0 + y1) / 2]
+  // Porta aberta não barra o caminho, mas nascer dentro da folha estragaria a vista.
+  const leaves = project.openings.flatMap((o) =>
+    o.type === 'door' ? [openLeaf(o, project.walls.find((w) => w.id === o.wall)!)] : [],
+  )
+  const solid = [...polygons, ...leaves]
+
+  let position = room.point
+  let farthest = -1
+  for (let x = x0 + GRID / 2; x < x1; x += GRID) {
+    for (let y = y0 + GRID / 2; y < y1; y += GRID) {
+      const distance = Math.hypot(x - center[0], y - center[1])
+      if (distance <= farthest || roomAt(areas, [x, y])?.id !== room.id) continue
+      if (clearance([x, y], solid) < BODY_RADIUS + COMFORT) continue
+      position = [x, y]
+      farthest = distance
+    }
+  }
+  return { position, look: farthest > 0 ? direction(position, center) : [0, 1] }
+}
+
+/** Limites do cômodo. Num ambiente integrado, só a parte que pertence a ele. */
+function boundsOfRoom(areas: RoomArea[], room: Room): [number, number, number, number] {
+  const clear = areas.find((a) => a.room.id === room.id)!.area
+  const [minX, maxX] = [Math.min(...clear.map((b) => b.minX)), Math.max(...clear.map((b) => b.maxX))]
+  const [minY, maxY] = [Math.min(...clear.map((b) => b.minY)), Math.max(...clear.map((b) => b.maxY))]
+  const xs: number[] = []
+  const ys: number[] = []
+  for (let x = minX + GRID / 2; x < maxX; x += GRID) {
+    for (let y = minY + GRID / 2; y < maxY; y += GRID) {
+      if (roomAt(areas, [x, y])?.id !== room.id) continue
+      xs.push(x)
+      ys.push(y)
+    }
+  }
+  const half = GRID / 2
+  return [Math.min(...xs) - half, Math.min(...ys) - half, Math.max(...xs) + half, Math.max(...ys) + half]
 }

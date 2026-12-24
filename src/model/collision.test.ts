@@ -60,9 +60,9 @@ describe.each([
   it('começa em cada cômodo sem encostar em nada', () => {
     const areas = roomAreas(project)
     for (const room of project.rooms) {
-      const { position } = viewpoint(project, room)
+      const { position } = viewpoint(project, room, obstacles(project, {}))
       expect(clearance(position, obstacles(project, {})), room.name).toBeGreaterThanOrEqual(BODY_RADIUS)
-      expect(roomAt(areas, position)).not.toBeNull()
+      expect(roomAt(areas, position)?.id).toBe(room.id)
     }
   })
 

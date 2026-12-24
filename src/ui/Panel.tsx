@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { measureDimension } from '../model/geometry'
 import type { Project } from '../model/schema'
 import { useViewer, type Settings } from '../store'
-import { formatMeters } from './format'
+import { formatMeters, formatNumber } from './format'
 
 const TOGGLES: { key: keyof Settings; label: string }[] = [
+  { key: 'furniture', label: 'Mostrar móveis' },
   { key: 'night', label: 'Modo noturno' },
   { key: 'ceiling', label: 'Mostrar teto' },
   { key: 'dimensions', label: 'Mostrar nomes e medidas' },
@@ -92,6 +93,26 @@ export function Panel({ projects, project, onSelect }: Props) {
                 </tr>
               )
             })}
+          </tbody>
+        </table>
+
+        <h2>Móveis</h2>
+        <table className="legend">
+          <thead>
+            <tr>
+              <th>Peça</th>
+              <th>L × P × A (m)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {project.furniture
+              .filter((f) => f.type !== 'chair' && f.type !== 'rug')
+              .map((f) => (
+                <tr key={f.id}>
+                  <td>{f.name}</td>
+                  <td>{[f.width, f.depth, f.height].map(formatNumber).join(' × ')}</td>
+                </tr>
+              ))}
           </tbody>
         </table>
       </aside>

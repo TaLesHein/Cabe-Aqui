@@ -46,6 +46,31 @@ const opening = z.discriminatedUnion('type', [
   }),
 ])
 
+/**
+ * Móvel preso a uma parede: se a parede mudar de lugar, ele vai junto.
+ * `offset` corre ao longo da parede a partir do ponto `a`; largura e profundidade são as do próprio móvel.
+ */
+const furniture = z.object({
+  id,
+  type: z.enum([
+    'wardrobe', 'bed', 'nightstand', 'desk', 'chair', 'sofa', 'tv', 'tv-panel', 'dining-table', 'rug',
+  ]),
+  name: z.string().min(1),
+  wall: id,
+  /** Lado da parede, de quem anda de `a` para `b`. */
+  side: z.enum(['left', 'right']),
+  offset: mm,
+  /** Espaço entre a parede e o móvel. */
+  distance: mm.nonnegative().default(0),
+  /** Altura em que o móvel começa; zero é no piso. */
+  elevation: mm.nonnegative().default(0),
+  /** Para onde a frente aponta: para longe da parede, para ela, ou para uma das pontas. */
+  facing: z.enum(['away', 'wall', 'start', 'end']).default('away'),
+  width: positiveMm,
+  depth: positiveMm,
+  height: positiveMm,
+})
+
 /** O cômodo guarda só um ponto interno; o contorno é calculado pelas paredes. */
 const room = z.object({
   id,
@@ -73,6 +98,7 @@ export const projectSchema = z
     openings: z.array(opening),
     rooms: z.array(room),
     dimensions: z.array(dimension),
+    furniture: z.array(furniture).default([]),
   })
   .superRefine((project, ctx) => {
     const fail = (path: (string | number)[], message: string) =>
@@ -106,6 +132,13 @@ export const projectSchema = z
       if (overlaps) fail(['openings', i], `O vão ${o.id} invade outro vão da mesma parede`)
     })
 
+    const furnitureIds = new Set<string>()
+    project.furniture.forEach((f, i) => {
+      if (furnitureIds.has(f.id)) fail(['furniture', i, 'id'], `Móvel repetido: ${f.id}`)
+      if (!walls.has(f.wall)) fail(['furniture', i, 'wall'], `Parede inexistente: ${f.wall}`)
+      furnitureIds.add(f.id)
+    })
+
     project.dimensions.forEach((d, i) => {
       for (const wallId of d.between) {
         if (!ids.has(wallId)) fail(['dimensions', i, 'between'], `Parede inexistente: ${wallId}`)
@@ -120,5 +153,6 @@ export type Opening = Project['openings'][number]
 export type Door = Extract<Opening, { type: 'door' }>
 export type SlidingDoor = Extract<Opening, { type: 'sliding-door' }>
 export type Room = Project['rooms'][number]
+export type Furniture = Project['furniture'][number]
 export type Dimension = Project['dimensions'][number]
 export type Point = [number, number]

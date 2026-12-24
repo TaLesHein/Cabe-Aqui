@@ -5,8 +5,8 @@ import { boundsOf, builtArea, contains, freeArea, projectBounds, type Bounds } f
 import { openingFootprint, wallPieces, type WallPiece } from '../model/openings'
 import type { Divider, Project, Room } from '../model/schema'
 import { useViewer } from '../store'
+import { tileFloorTexture, woodFloorTexture } from './textures'
 import { centerInMeters, toMeters } from './units'
-import { tileFloorTexture, woodFloorTexture } from './floorTextures'
 
 const CEILING_THICKNESS = 0.08
 

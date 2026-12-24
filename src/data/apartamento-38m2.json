@@ -56,5 +56,23 @@
     { "name": "Dormitório 02, profundidade", "between": ["as-dorm02", "sul"], "value": 2700, "source": "ai", "confirmed": false },
     { "name": "Terraço, largura", "between": ["oeste", "mureta-leste"], "value": 4460, "source": "ai", "confirmed": false },
     { "name": "Terraço, profundidade", "between": ["sul", "mureta-sul"], "value": 810, "source": "ai", "confirmed": false }
+  ],
+  "furniture": [
+    { "id": "guarda-roupa-1", "type": "wardrobe", "name": "Guarda-roupa do dormitório 01", "wall": "banho-dorm01", "side": "right", "offset": 875, "width": 1600, "depth": 600, "height": 2500 },
+    { "id": "cama-casal", "type": "bed", "name": "Cama de casal", "wall": "leste", "side": "right", "offset": 2425, "width": 1380, "depth": 1950, "height": 1000 },
+    { "id": "criado-mudo", "type": "nightstand", "name": "Criado-mudo", "wall": "leste", "side": "right", "offset": 3815, "width": 400, "depth": 400, "height": 500 },
+    { "id": "tv-dorm01", "type": "tv", "name": "TV do dormitório 01", "wall": "sala-dorm01", "side": "left", "offset": 3125, "width": 970, "depth": 60, "height": 560, "elevation": 1100 },
+    { "id": "guarda-roupa-2", "type": "wardrobe", "name": "Guarda-roupa do dormitório 02", "wall": "as-dorm02", "side": "right", "offset": 75, "width": 2000, "depth": 580, "height": 2500 },
+    { "id": "cama-solteiro", "type": "bed", "name": "Cama de solteiro", "wall": "oeste", "side": "left", "offset": 3835, "width": 880, "depth": 1930, "height": 1000 },
+    { "id": "escrivaninha", "type": "desk", "name": "Escrivaninha", "wall": "oeste", "side": "left", "offset": 2695, "width": 1100, "depth": 500, "height": 750 },
+    { "id": "cadeira-escritorio", "type": "chair", "name": "Cadeira da escrivaninha", "wall": "oeste", "side": "left", "offset": 3035, "width": 420, "depth": 450, "height": 850, "distance": 350, "facing": "wall" },
+    { "id": "painel-tv", "type": "tv-panel", "name": "Painel de TV com rack", "wall": "dorm02-sala", "side": "left", "offset": 1485, "width": 1250, "depth": 380, "height": 2100 },
+    { "id": "sofa", "type": "sofa", "name": "Sofá", "wall": "sala-dorm01", "side": "right", "offset": 2875, "width": 1800, "depth": 850, "height": 800 },
+    { "id": "tapete", "type": "rug", "name": "Tapete da sala", "wall": "dorm02-sala", "side": "left", "offset": 1125, "width": 1500, "depth": 1250, "height": 10, "distance": 450 },
+    { "id": "mesa", "type": "dining-table", "name": "Mesa de jantar", "wall": "dorm02-sala", "side": "left", "offset": -50, "width": 700, "depth": 1100, "height": 750 },
+    { "id": "cadeira-1", "type": "chair", "name": "Cadeira 1", "wall": "dorm02-sala", "side": "left", "offset": -300, "width": 420, "depth": 450, "height": 850, "distance": 220, "facing": "end" },
+    { "id": "cadeira-2", "type": "chair", "name": "Cadeira 2", "wall": "dorm02-sala", "side": "left", "offset": -300, "width": 420, "depth": 450, "height": 850, "distance": 660, "facing": "end" },
+    { "id": "cadeira-3", "type": "chair", "name": "Cadeira 3", "wall": "dorm02-sala", "side": "left", "offset": 450, "width": 420, "depth": 450, "height": 850, "distance": 220, "facing": "start" },
+    { "id": "cadeira-4", "type": "chair", "name": "Cadeira 4", "wall": "dorm02-sala", "side": "left", "offset": 450, "width": 420, "depth": 450, "height": 850, "distance": 660, "facing": "start" }
   ]
 }

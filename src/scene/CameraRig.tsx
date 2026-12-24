@@ -46,6 +46,7 @@ export function CameraRig({ project }: { project: Project }) {
   const getState = useThree((s) => s.get)
   const cameraRequest = useViewer((s) => s.cameraRequest)
   const doors = useViewer((s) => s.doors)
+  const hasFurniture = useViewer((s) => s.furniture)
 
   const controls = useRef<OrbitControls | null>(null)
   const transition = useRef<Transition | null>(null)
@@ -60,7 +61,10 @@ export function CameraRig({ project }: { project: Project }) {
     const { width, height } = getState().size
     return overviewFor(projectBounds(project), toMeters(project.ceilingHeight), width, height)
   }, [project, portrait, getState])
-  const walls = useMemo(() => obstacles(project, doors), [project, doors])
+  const walls = useMemo(
+    () => obstacles(hasFurniture ? project : { ...project, furniture: [] }, doors),
+    [project, doors, hasFurniture],
+  )
   const areas = useMemo(() => roomAreas(project), [project])
 
   useEffect(() => {
@@ -115,7 +119,7 @@ export function CameraRig({ project }: { project: Project }) {
     }
 
     const room = project.rooms.find((r) => r.id === startRoom)
-    const { position, look } = room ? viewpoint(project, room) : entranceViewpoint(project)
+    const { position, look } = room ? viewpoint(project, room, walls) : entranceViewpoint(project)
     Object.assign(w, { position, yaw: Math.atan2(-look[0], -look[1]), pitch: -0.1, vx: 0, vz: 0, bob: 0 })
     transition.current = {
       time: 0,
@@ -130,7 +134,7 @@ export function CameraRig({ project }: { project: Project }) {
         set({ ceiling: true })
       },
     }
-  }, [camera, cameraRequest, overview, project])
+  }, [camera, cameraRequest, overview, project, walls])
 
   useEffect(() => {
     // Só um dedo comanda o olhar; o outro pode estar no joystick.

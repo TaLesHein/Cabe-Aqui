@@ -8,6 +8,7 @@ import { Apartment } from './Apartment'
 import { CameraRig } from './CameraRig'
 import { DimensionLabels } from './DimensionLabels'
 import { EntranceMarker } from './EntranceMarker'
+import { FurnitureMeshes } from './FurnitureMeshes'
 import { Lights } from './Lights'
 import { Openings } from './Openings'
 import { Performance } from './Performance'
@@ -15,6 +16,7 @@ import { isLightDevice } from './units'
 
 export function Viewer({ project }: { project: Project }) {
   const showDimensions = useViewer((s) => s.dimensions && s.mode === 'orbit')
+  const showFurniture = useViewer((s) => s.furniture)
   const bounds = useMemo(() => projectBounds(project), [project])
 
   return (
@@ -27,6 +29,7 @@ export function Viewer({ project }: { project: Project }) {
       >
         <Lights bounds={bounds} />
         <Apartment project={project} />
+        {showFurniture && <FurnitureMeshes project={project} />}
         <EntranceMarker project={project} />
         <Openings key={project.name} project={project} />
         {showDimensions && <DimensionLabels project={project} />}
