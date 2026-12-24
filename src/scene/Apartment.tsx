@@ -1,9 +1,9 @@
 import type { ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { boundsOf, builtArea, contains, freeArea, projectBounds, type Bounds } from '../model/geometry'
+import { builtArea, covers, freeArea, projectBounds, wallFootprint, type Area } from '../model/geometry'
 import { openingFootprint, wallPieces, type WallPiece } from '../model/openings'
-import type { Divider, Project, Room } from '../model/schema'
+import type { Point, Project, Room } from '../model/schema'
 import { useViewer } from '../store'
 import { tileFloorTexture, woodFloorTexture } from './textures'
 import { centerInMeters, toMeters } from './units'
@@ -13,14 +13,15 @@ const CEILING_THICKNESS = 0.08
 export function Apartment({ project }: { project: Project }) {
   const showCeiling = useViewer((s) => s.ceiling)
   const bounds = useMemo(() => projectBounds(project), [project])
-  const covered = useMemo(() => builtArea(project), [project])
   const floors = useMemo(() => floorsOf(project), [project])
   const pieces = useMemo(() => project.walls.flatMap((w) => wallPieces(w, project)), [project])
   const thresholds = useMemo(() => thresholdsOf(project), [project])
   const [cx, cz] = centerInMeters(bounds)
   const width = toMeters(bounds.maxX - bounds.minX)
   const depth = toMeters(bounds.maxY - bounds.minY)
-  const height = toMeters(project.ceilingHeight)
+  const ceiling = useMemo(
+    () => extrude(builtArea(project), toMeters(project.ceilingHeight), CEILING_THICKNESS), [project])
+  useEffect(() => () => ceiling.dispose(), [ceiling])
 
   return (
     <>
@@ -33,17 +34,9 @@ export function Apartment({ project }: { project: Project }) {
       <Floor area={thresholds} finish="stone" />
 
       {showCeiling && (
-        <group>
-          {covered.map((b) => {
-            const [x, z] = centerInMeters(b)
-            return (
-              <mesh key={`${b.minX},${b.minY}`} position={[x, height + CEILING_THICKNESS / 2, z]} castShadow receiveShadow onClick={blockClick}>
-                <boxGeometry args={[toMeters(b.maxX - b.minX), CEILING_THICKNESS, toMeters(b.maxY - b.minY)]} />
-                <meshStandardMaterial color="#f4f2ee" roughness={0.95} shadowSide={THREE.DoubleSide} />
-              </mesh>
-            )
-          })}
-        </group>
+        <mesh geometry={ceiling} castShadow receiveShadow onClick={blockClick}>
+          <meshStandardMaterial color="#f4f2ee" roughness={0.95} shadowSide={THREE.DoubleSide} />
+        </mesh>
       )}
 
       {/* Laje sob o apartamento e terreno em volta */}
@@ -61,9 +54,9 @@ export function Apartment({ project }: { project: Project }) {
 
 /** Cômodos integrados, como sala e cozinha, dividem o mesmo piso: ele é desenhado uma vez só. */
 function floorsOf(project: Project) {
-  const floors: { room: Room; area: Bounds[] }[] = []
+  const floors: { room: Room; area: Area }[] = []
   for (const room of project.rooms) {
-    if (floors.some((f) => f.area.some((b) => contains(b, room.point)))) continue
+    if (floors.some((f) => covers(f.area, room.point))) continue
     const area = freeArea(project, room.point)
     if (area) floors.push({ room, area })
   }
@@ -71,22 +64,11 @@ function floorsOf(project: Project) {
 }
 
 /** Soleiras de pedra: nas divisas sem parede e embaixo de cada porta. */
-function thresholdsOf(project: Project): Bounds[] {
+function thresholdsOf(project: Project): Area {
   const doors = project.openings
     .filter((o) => o.sill === 0)
-    .map((o) => boundsOf(openingFootprint(o, project.walls.find((w) => w.id === o.wall)!)))
-  return [...project.dividers.map(dividerBounds), ...doors]
-}
-
-function dividerBounds({ a, b, thickness }: Divider): Bounds {
-  const half = thickness / 2
-  const vertical = a[0] === b[0]
-  return {
-    minX: Math.min(a[0], b[0]) - (vertical ? half : 0),
-    maxX: Math.max(a[0], b[0]) + (vertical ? half : 0),
-    minY: Math.min(a[1], b[1]) - (vertical ? 0 : half),
-    maxY: Math.max(a[1], b[1]) + (vertical ? 0 : half),
-  }
+    .map((o) => openingFootprint(o, project.walls.find((w) => w.id === o.wall)!))
+  return [...project.dividers.map((d) => wallFootprint(d, [])), ...doors]
 }
 
 // `shadowSide` duplo nas paredes e no teto evita um fio de sol vazando no encontro entre eles.
@@ -94,16 +76,16 @@ function dividerBounds({ a, b, thickness }: Divider): Bounds {
 /** Parede e teto não fazem nada ao clicar, mas param o clique: não se abre uma porta através deles. */
 const blockClick = (e: ThreeEvent<MouseEvent>) => e.stopPropagation()
 
+/** Ergue contornos do chão até virarem volumes, a partir da altura `bottom`, em metros. */
+function extrude(footprints: Point[][], bottom: number, depth: number) {
+  const shapes = footprints.map((f) => new THREE.Shape(f.map(([x, y]) => new THREE.Vector2(toMeters(x), toMeters(y)))))
+  // O contorno nasce em pé; deitá-lo faz o y da planta virar o z da cena.
+  return new THREE.ExtrudeGeometry(shapes, { depth, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, bottom + depth, 0)
+}
+
 function WallPieceMesh({ piece }: { piece: WallPiece }) {
-  const geometry = useMemo(() => {
-    const points = piece.footprint.map(([x, y]) => new THREE.Vector2(toMeters(x), toMeters(y)))
-    const extruded = new THREE.ExtrudeGeometry(new THREE.Shape(points), {
-      depth: toMeters(piece.top - piece.bottom),
-      bevelEnabled: false,
-    })
-    // O contorno nasce em pé; deitá-lo faz o y da planta virar o z da cena.
-    return extruded.rotateX(Math.PI / 2).translate(0, toMeters(piece.top), 0)
-  }, [piece])
+  const geometry = useMemo(
+    () => extrude([piece.footprint], toMeters(piece.bottom), toMeters(piece.top - piece.bottom)), [piece])
   useEffect(() => () => geometry.dispose(), [geometry])
 
   return (
@@ -121,20 +103,23 @@ const FINISHES = {
   stone: { size: 1, texture: () => null },
 }
 
-function Floor({ area, finish }: { area: Bounds[]; finish: keyof typeof FINISHES }) {
+function Floor({ area, finish }: { area: Area; finish: keyof typeof FINISHES }) {
   const { size } = FINISHES[finish]
   const texture = useMemo(() => FINISHES[finish].texture(), [finish])
   useEffect(() => () => texture?.dispose(), [texture])
 
-  // Um único desenho para todos os retângulos; a textura segue a posição real e não tem emenda.
+  // Um único desenho para todos os pedaços; a textura segue a posição real e não tem emenda.
   const geometry = useMemo(() => {
     const positions: number[] = []
     const uvs: number[] = []
-    for (const b of area) {
-      const [x0, x1, z0, z1] = [b.minX, b.maxX, b.minY, b.maxY].map(toMeters)
-      for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) {
-        positions.push(x, 0.004, z)
-        uvs.push(x / size, -z / size)
+    for (const polygon of area) {
+      const corners = polygon.map((p) => p.map(toMeters))
+      for (let i = 2; i < corners.length; i++) {
+        // De trás para a frente, para a face do piso olhar para cima.
+        for (const [x, z] of [corners[0], corners[i], corners[i - 1]]) {
+          positions.push(x, 0.004, z)
+          uvs.push(x / size, -z / size)
+        }
       }
     }
     const g = new THREE.BufferGeometry()

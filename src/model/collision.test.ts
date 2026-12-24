@@ -16,8 +16,10 @@ function reachableRooms(project: Project, start: Point, doors: DoorStates) {
   const pending: Point[] = [start]
   while (pending.length) {
     const p = pending.pop()!
-    if (seen.has(p.join())) continue
-    seen.add(p.join())
+    // Ao deslizar numa parede inclinada, a posição sai da grade; por célula, a busca termina.
+    const cell = p.map((v) => Math.round(v / CELL)).join()
+    if (seen.has(cell)) continue
+    seen.add(cell)
     const room = roomAt(areas, p)
     if (room) rooms.add(room.id)
     for (const move of [[CELL, 0], [-CELL, 0], [0, CELL], [0, -CELL]] as Point[]) {

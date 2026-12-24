@@ -7,11 +7,13 @@ import { SAMPLES, simulatedReader, type SampleId } from '../reader/simulated'
 type Props = {
   examples: Project[]
   onRead: (image: PlanImage, reading: Reading) => void
+  /** Segue sem leitura, para a pessoa desenhar a planta sobre a foto. */
+  onDraw: (image: PlanImage) => void
   onExample: (project: Project) => void
 }
 
 /** Primeira tela: a pessoa envia a imagem da planta e acompanha a leitura. */
-export function UploadScreen({ examples, onRead, onExample }: Props) {
+export function UploadScreen({ examples, onRead, onDraw, onExample }: Props) {
   const [image, setImage] = useState<PlanImage | null>(null)
   const [sample, setSample] = useState<SampleId>(SAMPLES[0].id)
   const [step, setStep] = useState<string | null>(null)
@@ -42,7 +44,7 @@ export function UploadScreen({ examples, onRead, onExample }: Props) {
     try {
       onRead(image, await simulatedReader(sample)(image.blob, { signal: controller.signal, onProgress: setStep }))
     } catch {
-      if (!controller.signal.aborted) setError('Não consegui ler a planta. Tente uma foto mais reta e nítida.')
+      if (!controller.signal.aborted) setError('Não consegui ler a planta. Tente outra foto ou desenhe sobre esta.')
       setStep(null)
     }
   }
@@ -100,19 +102,20 @@ export function UploadScreen({ examples, onRead, onExample }: Props) {
 
       {image && !step && (
         <>
+          <div className="choices">
+            <button className="btn" onClick={() => input.current?.click()}>Trocar imagem</button>
+            <button className="btn primary" onClick={() => onDraw(image)}>Desenhar sobre a foto</button>
+          </div>
           <fieldset className="samples">
-            <legend>Leitura simulada: qual destas plantas é a da imagem?</legend>
+            <legend>Leitura simulada, só para as duas plantas de teste</legend>
             {SAMPLES.map((s) => (
               <label key={s.id}>
                 <input type="radio" name="sample" checked={sample === s.id} onChange={() => setSample(s.id)} />
                 {s.name}
               </label>
             ))}
+            <button className="btn" onClick={read}>Ler a planta</button>
           </fieldset>
-          <div className="choices">
-            <button className="btn" onClick={() => input.current?.click()}>Trocar imagem</button>
-            <button className="btn primary" onClick={read}>Ler a planta</button>
-          </div>
         </>
       )}
 

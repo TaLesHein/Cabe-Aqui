@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import apartamento32 from '../data/apartamento-32m2.json'
 import apartamento38 from '../data/apartamento-38m2.json'
-import { builtArea, clearBounds, freeArea, measureDimension, type Bounds } from './geometry'
+import { builtArea, clearBounds, freeArea, measureDimension, polygonArea, type Area } from './geometry'
 import { projectSchema } from './schema'
 
 const TOLERANCE = 20
-const squareMeters = (area: Bounds[] | null) =>
-  (area ?? []).reduce((sum, b) => sum + (b.maxX - b.minX) * (b.maxY - b.minY), 0) / 1e6
+const squareMeters = (area: Area | null) =>
+  (area ?? []).reduce((sum, p) => sum + polygonArea(p), 0) / 1e6
 
 describe.each([
   [

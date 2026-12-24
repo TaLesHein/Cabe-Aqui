@@ -99,7 +99,8 @@ export const projectSchema = z
     version: z.literal(1),
     name: z.string().min(1),
     ceilingHeight: positiveMm,
-    walls: z.array(wall).min(1),
+    /** Vazio só enquanto a pessoa ainda não desenhou nada sobre a foto. */
+    walls: z.array(wall),
     dividers: z.array(divider),
     openings: z.array(opening),
     rooms: z.array(room),

@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import {
-  addOpening, addRoom, addWall, moveOpening, moveWall, moveWallEnd, pick, remove, setRoom, type Edit, type Selection,
+  addOpening, addRoom, addWall, dragWall, looseEnds, moveOpening, moveWallEnd, pick, remove, setRoom, type Edit, type Selection,
 } from '../model/editing'
-import { add, dimensionLine, direction, wallFootprint } from '../model/geometry'
+import { add, dimensionLine, direction, freeArea, wallFootprint } from '../model/geometry'
 import { doorSwing, openingFootprint } from '../model/openings'
-import { projection, unprojection } from '../model/projection'
+import { isConvex, projection, unprojection } from '../model/projection'
 import type { Point, Project } from '../model/schema'
 import type { PlanImage } from '../reader/image'
 import type { Reading } from '../reader/reading'
 
-export type Tool = 'select' | 'door' | 'sliding-door' | 'window' | 'wall' | 'room' | 'fit'
+export type Tool = 'select' | 'door' | 'sliding-door' | 'window' | 'wall' | 'room' | 'erase' | 'fit'
 
 type Props = {
   image: PlanImage
@@ -17,6 +17,8 @@ type Props = {
   /** Com as medidas em foco, a foto só mostra; com o desenho em foco, ela edita. */
   editable: boolean
   tool: Tool
+  /** Os quatro pontos marcam um cômodo de medidas conhecidas, em vez de só encaixar o desenho. */
+  hasReference: boolean
   selection: Selection | null
   /** Cota em destaque, pelo nome. */
   measure: string | null
@@ -24,14 +26,15 @@ type Props = {
   onSelect: (selection: Selection | null) => void
   /** Conserto terminado; `selection` é a peça que passa a ficar escolhida. */
   onEdit: (edit: Edit, selection: Selection | null) => void
-  onMoveAnchor: (index: number, position: Point) => void
+  /** `isStart` vem só no primeiro movimento do arraste. */
+  onMoveAnchor: (index: number, position: Point, isStart: boolean) => void
 }
 
 type View = { zoom: number; x: number; y: number }
 type Handle = 'body' | 'a' | 'b'
 type Gesture =
   | { kind: 'pan'; view: View; start: Point; tap: boolean }
-  | { kind: 'anchor'; index: number }
+  | { kind: 'anchor'; index: number; start: Point; origin: Point; active: boolean }
   | { kind: 'move'; item: Selection; handle: Handle; start: Point; from: Point; active: boolean }
   | { kind: 'draw'; start: Point; from: Point }
 
@@ -68,12 +71,12 @@ function dragged(project: Project, { kind, id }: Selection, handle: Handle, from
   }
   const wall = project.walls.find((w) => w.id === id)!
   if (handle !== 'body') return moveWallEnd(project, id, handle, [wall[handle][0] + dx, wall[handle][1] + dy], snap)
-  return moveWall(project, id, wall.a[0] === wall.b[0] ? dx : dy, snap)
+  return dragWall(project, id, [dx, dy], snap)
 }
 
 /** A leitura desenhada sobre a foto. Toques e arrastes viram consertos no modelo, em mm. */
 export function PlanOverlay(props: Props) {
-  const { image, reading, editable, tool, selection, measure, label, onSelect, onEdit, onMoveAnchor } = props
+  const { image, reading, editable, tool, hasReference, selection, measure, label, onSelect, onEdit, onMoveAnchor } = props
   const { anchors } = reading
   const { width, height } = image
   const frame = useRef<HTMLDivElement>(null)
@@ -197,7 +200,9 @@ export function PlanOverlay(props: Props) {
       const distances = anchors.map((a) =>
         Math.hypot(box.left + a.image[0] * box.width - screen[0], box.top + a.image[1] * box.height - screen[1]))
       const index = distances.indexOf(Math.min(...distances))
-      if (distances[index] <= (touch ? 28 : 16)) gesture.current = { kind: 'anchor', index }
+      if (distances[index] <= (touch ? 28 : 16)) {
+        gesture.current = { kind: 'anchor', index, start: screen, origin: anchors[index].image, active: false }
+      }
     } else if (tool === 'wall') {
       gesture.current = { kind: 'draw', start: screen, from }
     } else if (tool === 'select') {
@@ -208,6 +213,15 @@ export function PlanOverlay(props: Props) {
         gesture.current = { kind: 'move', item, handle, start: screen, from, active: false }
       }
     }
+  }
+
+  /** O que o arraste faz se terminar em `screen`. */
+  const resultAt = (g: Extract<Gesture, { kind: 'move' | 'draw' }>, screen: Point): Edit | null => {
+    const to = planAt(screen)
+    if (!to) return null
+    return g.kind === 'move'
+      ? dragged(reading.project, g.item, g.handle, g.from, to, snapAt(screen))
+      : addWall(reading.project, g.from, to, snapAt(screen))
   }
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -223,8 +237,10 @@ export function PlanOverlay(props: Props) {
     const g = gesture.current
     if (!g) return
     if (g.kind === 'anchor') {
-      const [u, v] = toFraction(screen)
-      onMoveAnchor(g.index, [clamp(u), clamp(v)])
+      // O ponto anda junto do dedo sem saltar para baixo dele, para a pessoa ver onde está mirando.
+      const [from, to] = [toFraction(g.start), toFraction(screen)]
+      moveAnchor(g.index, [g.origin[0] + to[0] - from[0], g.origin[1] + to[1] - from[1]], !g.active)
+      g.active = true
       return
     }
     const far = Math.hypot(screen[0] - g.start[0], screen[1] - g.start[1]) > DRAG
@@ -233,15 +249,13 @@ export function PlanOverlay(props: Props) {
       if (!g.tap) setView(place({ ...g.view, x: g.view.x + screen[0] - g.start[0], y: g.view.y + screen[1] - g.start[1] }))
       return
     }
-    const to = planAt(screen)
-    if (!to) return
-    let next: Edit
     if (g.kind === 'move') {
       if (!g.active && !far) return
       if (!g.active) onSelect(g.item)
       g.active = true
-      next = dragged(reading.project, g.item, g.handle, g.from, to, snapAt(screen))
-    } else next = addWall(reading.project, g.from, to, snapAt(screen))
+    }
+    const next = resultAt(g, screen)
+    if (!next) return
     // Onde a peça não cabe, o desenho fica no último lugar em que coube.
     setPreview((last) => (next.ok || !last?.ok ? next : last))
   }
@@ -258,18 +272,28 @@ export function PlanOverlay(props: Props) {
     if (!g || cancelled || g.kind === 'anchor') return
     const screen: Point = [e.clientX, e.clientY]
 
-    if (g.kind === 'draw') {
-      const edit = preview ?? addWall(reading.project, g.from, g.from)
-      onEdit(edit, edit.ok ? { kind: 'wall', id: edit.id } : null)
-    } else if (g.kind === 'move') {
-      if (!g.active) onSelect(g.item)
-      else if (preview) onEdit(preview, g.item)
+    if (g.kind === 'draw' || g.kind === 'move') {
+      if (g.kind === 'move' && !g.active) {
+        // Tocar sem arrastar é escolher: a bolinha da parede escolhida não pode esconder a vizinha curta.
+        const reach = reachAt(screen, e.pointerType === 'mouse' ? 10 : 22)
+        return onSelect(pick(reading.project, g.from, reach) ?? g.item)
+      }
+      // O último movimento pode não ter sido desenhado ainda: vale onde o dedo soltou.
+      const last = resultAt(g, screen)
+      const edit = last?.ok || !preview?.ok ? last : preview
+      if (edit) onEdit(edit, g.kind === 'move' ? g.item : edit.ok ? { kind: 'wall', id: edit.id } : null)
     } else if (g.tap && editable) {
       const at = planAt(screen)
       if (!at) return
       const reach = reachAt(screen, e.pointerType === 'mouse' ? 12 : 24)
-      if (tool === 'select') onSelect(pick(reading.project, at, reach))
-      else if (tool === 'room') {
+      const found = pick(reading.project, at, reach)
+      if (tool === 'select') onSelect(found)
+      else if (tool === 'erase') {
+        if (found) onEdit(remove(reading.project, found), null)
+      } else if (found && found.kind === (tool === 'room' ? 'room' : 'opening')) {
+        // Já existe um ali: a pessoa quer mudá-lo, não pôr outro em cima.
+        onSelect(found)
+      } else if (tool === 'room') {
         const edit = addRoom(reading.project, at)
         onEdit(edit, edit.ok ? { kind: 'room', id: edit.id } : null)
       } else if (tool !== 'fit' && tool !== 'wall') {
@@ -279,12 +303,16 @@ export function PlanOverlay(props: Props) {
     }
   }
 
+  const moveAnchor = (index: number, [u, v]: Point, isStart: boolean) => {
+    const position: Point = [clamp(u), clamp(v)]
+    if (isConvex(anchors.map((a, i) => (i === index ? position : a.image)))) onMoveAnchor(index, position, isStart)
+  }
   const nudgeAnchor = (index: number) => (e: KeyboardEvent) => {
     const arrow = ARROWS[e.key]
     if (!arrow) return
     e.preventDefault()
     const [u, v] = anchors[index].image
-    onMoveAnchor(index, [clamp(u + arrow[0] * KEY_STEP), clamp(v + arrow[1] * KEY_STEP)])
+    moveAnchor(index, [u + arrow[0] * KEY_STEP, v + arrow[1] * KEY_STEP], true)
   }
 
   /** O que cada peça precisa para ser escolhida, movida e apagada também pelo teclado. */
@@ -310,7 +338,10 @@ export function PlanOverlay(props: Props) {
   const line = dimension && toImage && dimensionLine(project, dimension)?.map(toImage)
   const chosen = (item: Selection) => (editable && same(selection, item) ? ' chosen' : '')
   const chosenWall = editable && tool === 'select' && selection?.kind === 'wall' && project.walls.find((w) => w.id === selection.id)
-  const hasEnds = chosenWall && (chosenWall.a[0] === chosenWall.b[0] || chosenWall.a[1] === chosenWall.b[1])
+  const gaps = useMemo(() => {
+    const isOpen = tool === 'wall' || tool === 'room' || project.rooms.some((r) => freeArea(project, r.point) === null)
+    return editable && isOpen ? looseEnds(project) : []
+  }, [project, editable, tool])
 
   return (
     <div className="plan" style={{ aspectRatio: `${width} / ${height}`, '--ratio': width / height } as React.CSSProperties}>
@@ -368,7 +399,11 @@ export function PlanOverlay(props: Props) {
               const [x, y] = toImage(add(wall.a, direction(wall.a, wall.b), o.offset + o.width / 2))
               return <text key={o.id} className="entrance" x={x} y={y - unit * 1.4} fontSize={unit * 1.5} strokeWidth={unit * 0.4}>Entrada</text>
             })}
-            {hasEnds && toImage && [chosenWall.a, chosenWall.b].map((p, i) => {
+            {toImage && gaps.map((p, i) => {
+              const [x, y] = toImage(p)
+              return <circle key={i} className="gap" cx={x} cy={y} r={unit * 1.3} strokeWidth={unit * 0.4} />
+            })}
+            {chosenWall && toImage && [chosenWall.a, chosenWall.b].map((p, i) => {
               const [x, y] = toImage(p)
               return <circle key={i} className="end" cx={x} cy={y} r={unit * 1.1} strokeWidth={unit * 0.35} />
             })}
@@ -384,6 +419,19 @@ export function PlanOverlay(props: Props) {
                 >
                   {label}
                 </text>
+              </g>
+            )}
+            {editable && tool === 'fit' && hasReference && (
+              <g className="reference">
+                <polygon points={anchors.map(({ image: [u, v] }) => `${u * width},${v * height}`).join(' ')} strokeWidth={unit * 0.35} />
+                {['Largura', 'Profundidade'].map((name, i) => {
+                  const [[u0, v0], [u1, v1]] = [anchors[i].image, anchors[i + 1].image]
+                  return (
+                    <text key={name} x={((u0 + u1) / 2) * width} y={((v0 + v1) / 2) * height - unit} fontSize={unit * 1.7} strokeWidth={unit * 0.4}>
+                      {name}
+                    </text>
+                  )
+                })}
               </g>
             )}
             {editable && tool === 'fit' && anchors.map((a, i) => (
@@ -403,7 +451,7 @@ export function PlanOverlay(props: Props) {
           </svg>
         </div>
       </div>
-      {preview && !preview.ok && gesture.current?.kind === 'move' && <p className="plan-message">{preview.message}</p>}
+      {preview && !preview.ok && gesture.current?.kind === 'move' && gesture.current.active && <p className="plan-message">{preview.message}</p>}
       <div className="zoom">
         <button aria-label="Aproximar" disabled={view.zoom >= MAX_ZOOM} onClick={() => zoomBy(ZOOM_STEP)}>+</button>
         <button aria-label="Afastar" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)}>−</button>

@@ -26,6 +26,15 @@ export function projection(from: Point[], to: Point[]): ((point: Point) => Point
   }
 }
 
+/** Quatro cantos em volta de um retângulo, em ordem: sem isso, a foto dobraria sobre si mesma. */
+export function isConvex(corners: Point[]): boolean {
+  const turns = corners.map((p, i) => {
+    const [q, r] = [corners[(i + 1) % corners.length], corners[(i + 2) % corners.length]]
+    return Math.sign((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]))
+  })
+  return turns[0] !== 0 && turns.every((t) => t === turns[0])
+}
+
 /** O caminho de volta: de um ponto da foto, em fração da largura e da altura, para mm na planta. */
 export function unprojection(plan: Point[], image: Point[]): ((point: Point) => Point) | null {
   const enlarge = ([u, v]: Point): Point => [u * 1000, v * 1000]

@@ -1,5 +1,5 @@
 import { furnitureFootprint, openLeaf } from './furniture'
-import { add, contains, direction, freeArea, type Bounds } from './geometry'
+import { add, boundsOf, covers, direction, freeArea, inside, type Area } from './geometry'
 import { isDoor, isDoorOpen, openingFootprint, wallPieces, type DoorStates } from './openings'
 import type { Point, Project, Room } from './schema'
 
@@ -37,35 +37,58 @@ export function obstacles(project: Project, doors: DoorStates): Point[][] {
 export function clearance([x, y]: Point, polygons: Point[][]): number {
   let nearest = Infinity
   for (const polygon of polygons) {
-    let inside = false
     let distance = Infinity
     polygon.forEach(([px, py], i) => {
       const [qx, qy] = polygon[(i + 1) % polygon.length]
       const [ex, ey] = [qx - px, qy - py]
       const k = Math.max(0, Math.min(1, ((x - px) * ex + (y - py) * ey) / (ex * ex + ey * ey)))
       distance = Math.min(distance, Math.hypot(x - px - ex * k, y - py - ey * k))
-      if (py > y !== qy > y && x < px + (ex * (y - py)) / ey) inside = !inside
     })
-    nearest = Math.min(nearest, inside ? -distance : distance)
+    nearest = Math.min(nearest, inside(polygon, [x, y]) ? -distance : distance)
   }
   return nearest
 }
 
+/** Direção da face mais próxima do ponto, se ela for inclinada. */
+function slantAt([x, y]: Point, polygons: Point[][]): Point | null {
+  let nearest = Infinity
+  let along: Point | null = null
+  for (const polygon of polygons) {
+    polygon.forEach((p, i) => {
+      const q = polygon[(i + 1) % polygon.length]
+      const [ex, ey] = [q[0] - p[0], q[1] - p[1]]
+      const k = Math.max(0, Math.min(1, ((x - p[0]) * ex + (y - p[1]) * ey) / (ex * ex + ey * ey)))
+      const distance = Math.hypot(x - p[0] - ex * k, y - p[1] - ey * k)
+      if (distance >= nearest) return
+      nearest = distance
+      along = Math.abs(ex) > 1 && Math.abs(ey) > 1 ? direction(p, q) : null
+    })
+  }
+  return along
+}
+
 /**
  * Anda um passo e desliza na parede: tenta cada eixo separado, então encostar de lado não trava.
+ * Numa parede inclinada nenhum dos dois serve; aí o passo segue a face dela.
  * Se uma porta fechar sobre a pessoa, ela ainda pode se mover para onde houver mais espaço.
  */
 export function step(from: Point, move: Point, polygons: Point[][]): Point {
-  let position = from
-  for (const next of [[move[0], 0], [0, move[1]]]) {
-    const candidate: Point = [position[0] + next[0], position[1] + next[1]]
+  const go = (position: Point, dx: number, dy: number): Point => {
+    const candidate: Point = [position[0] + dx, position[1] + dy]
     const space = clearance(candidate, polygons)
-    if (space >= BODY_RADIUS || space > clearance(position, polygons)) position = candidate
+    return space >= BODY_RADIUS || space > clearance(position, polygons) ? candidate : position
   }
-  return position
+  const position = go(go(from, move[0], 0), 0, move[1])
+  if (position[0] !== from[0] || position[1] !== from[1]) return position
+  const along = slantAt(from, polygons)
+  if (along) {
+    const amount = move[0] * along[0] + move[1] * along[1]
+    return go(from, along[0] * amount, along[1] * amount)
+  }
+  return from
 }
 
-export type RoomArea = { room: Room; area: Bounds[] }
+export type RoomArea = { room: Room; area: Area }
 
 export function roomAreas(project: Project): RoomArea[] {
   return project.rooms.map((room) => ({ room, area: freeArea(project, room.point) ?? [] }))
@@ -75,7 +98,7 @@ export function roomAreas(project: Project): RoomArea[] {
 export function roomAt(areas: RoomArea[], point: Point): Room | null {
   const distance = (r: Room) => Math.hypot(r.point[0] - point[0], r.point[1] - point[1])
   return areas
-    .filter(({ area }) => area.some((b) => contains(b, point)))
+    .filter(({ area }) => covers(area, point))
     .map(({ room }) => room)
     .reduce<Room | null>((best, r) => (best && distance(best) <= distance(r) ? best : r), null)
 }
@@ -144,8 +167,7 @@ export function viewpoint(
 /** Limites do cômodo. Num ambiente integrado, só a parte que pertence a ele. */
 function boundsOfRoom(areas: RoomArea[], room: Room): [number, number, number, number] {
   const clear = areas.find((a) => a.room.id === room.id)!.area
-  const [minX, maxX] = [Math.min(...clear.map((b) => b.minX)), Math.max(...clear.map((b) => b.maxX))]
-  const [minY, maxY] = [Math.min(...clear.map((b) => b.minY)), Math.max(...clear.map((b) => b.maxY))]
+  const { minX, maxX, minY, maxY } = boundsOf(clear.flat())
   const xs: number[] = []
   const ys: number[] = []
   for (let x = minX + GRID / 2; x < maxX; x += GRID) {

@@ -85,11 +85,22 @@ export function moveAlongWalls(before: Project, after: Project, items: Placed[])
   const offsets = new Map(items.map((i) => [i.id, i.offset]))
   const newPlace = new Map(limitsOf(after).map((w) => [w.id, w.a]))
   before.walls.forEach((wall, index) => {
+    const next = after.walls[index]
     const across = axisOf(wall)
-    if (across === null) return
+    if (across === null || axisOf(next) !== across) {
+      // Parede inclinada, antes ou depois: cada peça guarda a posição relativa ao comprimento.
+      const [old, now] = [wall, next].map((w) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]))
+      for (const i of items) {
+        if (i.wall !== wall.id) continue
+        const half = i.length / 2
+        const at = ((i.offset + half) * now) / old - half
+        offsets.set(i.id, Math.round(now > i.length ? Math.max(0, Math.min(Math.floor(now) - i.length, at)) : at))
+      }
+      return
+    }
     const axis: Axis = across === 0 ? 1 : 0
     const forward = wall.b[axis] > wall.a[axis]
-    const newStart = after.walls[index].a[axis]
+    const newStart = next.a[axis]
     const line = wall.a[across]
 
     const references = limitsOf(before).filter(
@@ -143,6 +154,7 @@ export const placedFurniture = (project: Project): Placed[] =>
  * Aplica as medidas que a pessoa conferiu. `values` traz, em mm, o valor de cada cota pelo nome.
  * Mexem nas paredes as cotas que mudaram e as que não batem com o desenho, como depois de a pessoa
  * arrastar uma parede sobre a foto: a cota vale mais que o traço. As outras ficam como estão.
+ * Medida tirada do próprio desenho e nunca conferida não prende nada: ela só acompanha.
  */
 export function correctDimensions(project: Project, values: Record<string, number>): Correction {
   const valueOf = (d: Dimension) => values[d.name] ?? d.value
@@ -154,11 +166,12 @@ export function correctDimensions(project: Project, values: Record<string, numbe
   let changed = false
   for (const d of project.dimensions) {
     const measured = measureDimension(project, d)
-    if (measured === null) continue
+    if (measured === null || (d.source === 'user' && !(d.name in values))) continue
     const keep = valueOf(d) === d.value && Math.abs(measured - d.value) <= TOLERANCE
     targets.set(d, keep ? measured : valueOf(d))
     changed ||= !keep
   }
+  const loose = new Set(project.dimensions.filter((d) => !targets.has(d)).map((d) => d.name))
   if (!changed) return { ok: true, project: { ...project, dimensions } }
 
   const shifts: [Shift, Shift] = [solveAxis(project, targets, 0), solveAxis(project, targets, 1)]
@@ -190,6 +203,8 @@ export function correctDimensions(project: Project, values: Record<string, numbe
   const furniture = moveAlongWalls(project, shell, placedFurniture(project))
   const result = projectSchema.safeParse({
     ...shell,
+    dimensions: dimensions.map((d) =>
+      loose.has(d.name) ? { ...d, value: Math.max(1, Math.round(measureDimension(shell, d) ?? d.value)) } : d),
     openings: project.openings.map((o) => ({ ...o, offset: openings.get(o.id)! })),
     furniture: project.furniture.map((f) => ({ ...f, offset: furniture.get(f.id)! })),
   })

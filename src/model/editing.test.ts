@@ -3,12 +3,15 @@ import apartamento32 from '../data/apartamento-32m2.json'
 import apartamento38 from '../data/apartamento-38m2.json'
 import { correctDimensions } from './correction'
 import {
-  addOpening, addRoom, addRoomDimensions, addWall, attachedTo, moveOpening, moveWall, moveWallEnd,
-  pick, planIssues, planWarnings, remove, setOpening, setRoom, setWall, type Edit,
+  addAllDimensions, addOpening, addRoom, addRoomDimensions, addWall, attachedTo, clearPlan, dragWall, looseEnds, moveOpening,
+  moveWall, moveWallEnd, pick, planIssues, planWarnings, remove, rescale, setOpening, setRoom, setWall, setWallLength,
+  straightenWall, type Edit,
 } from './editing'
 import { furnitureProblems } from './furniture'
-import { add, direction, freeArea, measureDimension } from './geometry'
+import { step } from './collision'
+import { add, builtArea, direction, freeArea, measureDimension, polygonArea, wallFootprint } from './geometry'
 import { projection, unprojection } from './projection'
+import { blankReading } from '../reader/manual'
 import { projectSchema, type Point, type Project } from './schema'
 
 const project32 = projectSchema.parse(apartamento32)
@@ -216,6 +219,15 @@ describe('portas e janelas', () => {
     expect(planIssues(door.project)).toEqual(['Marque qual porta é a entrada'])
   })
 
+  it('sem nenhum cômodo marcado, a porta abre para o espaço menor', () => {
+    const bare = { ...project32, rooms: [], dimensions: [] }
+    for (const id of ['porta-dorm01', 'porta-dorm02', 'porta-banho']) {
+      const without = ok(remove(bare, { kind: 'opening', id })).project
+      const door = ok(addOpening(without, 'door', centerOf(project32, id), 100))
+      expect(openingOf(door.project, door.id), id).toMatchObject({ opensTo: (openingOf(project32, id) as { opensTo: string }).opensTo })
+    }
+  })
+
   it('recusa largura que não cabe', () => {
     expect(setOpening(project32, 'porta-banho', { width: 1600 }).ok).toBe(false)
     expect(setOpening(project32, 'janela-sala', { sill: 1800 }).ok).toBe(false)
@@ -253,4 +265,171 @@ it('do milímetro para a foto e de volta', () => {
   const image: Point[] = [[0.186, 0.097], [0.905, 0.121], [0.938, 0.864], [0.049, 0.784]]
   const [there, back] = [projection(plan, image)!, unprojection(plan, image)!]
   for (const p of [[0, 0], [3300, 3000], [7125, 4715]] as Point[]) expect(distance(back(there(p)), p)).toBeLessThan(0.01)
+})
+
+const area = (p: Project, point: Point) => (freeArea(p, point) ?? []).reduce((sum, polygon) => sum + polygonArea(polygon), 0) / 1e6
+const blank = blankReading({ width: 1600, height: 1200 }).project
+/** Desenha paredes em sequência, com o tremor de quem usa o dedo. */
+const draw = (project: Project, lines: [Point, Point][], shake = 40, snap = 150) =>
+  lines.reduce((p, [from, to], i) => {
+    const k = i % 2 ? shake : -shake
+    return ok(addWall(p, [from[0] + k, from[1] - k], [to[0] - k, to[1] - k / 2], snap)).project
+  }, project)
+const square: [Point, Point][] = [
+  [[0, 0], [4000, 0]], [[4000, 0], [4000, 3000]], [[4000, 3000], [0, 3000]], [[0, 3000], [0, 0]],
+]
+
+describe('paredes em qualquer ângulo', () => {
+  const room = draw(blank, square, 0)
+
+  it('arrastar um canto leva as duas paredes e mantém o cômodo fechado', () => {
+    const { project } = ok(moveWallEnd(room, 'parede-1', 'b', [5000, 800]))
+    expect(wallOf(project, 'parede-1').b).toEqual([5000, 800])
+    expect(wallOf(project, 'parede-2').a).toEqual([5000, 800])
+    // Trapézio entre os eixos menos a faixa de meia parede: só confere a ordem de grandeza e o fechamento.
+    expect(area(project, [2000, 1500])).toBeGreaterThan(9)
+    expect(looseEnds(project)).toEqual([])
+  })
+
+  it('o piso de um triângulo é medido pelas faces inclinadas', () => {
+    const triangle = draw(blank, [[[0, 0], [4000, 0]], [[4000, 0], [0, 3000]], [[0, 3000], [0, 0]]], 0)
+    // Encolher um triângulo 3-4-5 em 75 mm por lado: o raio inscrito passa de 1000 para 925.
+    expect(area(triangle, [900, 900])).toBeCloseTo(6 * 0.925 ** 2, 1)
+    const built = builtArea(triangle).reduce((sum, p) => sum + polygonArea(p), 0) / 1e6
+    expect(built).toBeGreaterThan(6)
+  })
+
+  it('quase reta, a parede se endireita; bem inclinada, fica como está', () => {
+    expect(ok(moveWallEnd(room, 'parede-1', 'b', [4300, 90])).project.walls[0].b).toEqual([4300, 0])
+    const tilted = ok(moveWallEnd(room, 'parede-1', 'b', [4000, 900])).project
+    expect(tilted.walls[0].b).toEqual([4000, 900])
+    expect(ok(straightenWall(tilted, 'parede-1')).project.walls[0].b).toEqual([4000, 0])
+  })
+
+  it('mover uma parede inclinada mantém o ângulo dela e o cômodo fechado', () => {
+    const tilted = ok(moveWallEnd(room, 'parede-1', 'b', [4000, 900])).project
+    const [before, { project }] = [wallOf(tilted, 'parede-1'), ok(dragWall(tilted, 'parede-1', [0, -300]))]
+    const after = wallOf(project, 'parede-1')
+    const angle = (w: { a: Point; b: Point }) => Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0])
+    expect(angle(after)).toBeCloseTo(angle(before), 2)
+    expect([after.a[0], after.b[0]]).toEqual([0, 4000])
+    expect(after.a[1]).toBeLessThan(before.a[1])
+    expect(closed({ ...project, rooms: [{ id: 'r', type: 'bedroom', name: 'Q', point: [2000, 1800] }] })).toBe(true)
+  })
+
+  it('a porta gira com a parede e continua inteira nela', () => {
+    const door = ok(addOpening(room, 'door', [3300, 0], 100))
+    const { project } = ok(moveWallEnd(door.project, 'parede-1', 'b', [4000, 1500]))
+    const wall = wallOf(project, 'parede-1')
+    const { offset, width } = openingOf(project, door.id)
+    expect(offset + width).toBeLessThanOrEqual(Math.hypot(wall.b[0] - wall.a[0], wall.b[1] - wall.a[1]))
+    expect(offset).toBeGreaterThan(2000)
+  })
+
+  it('parede solta vai para qualquer lado', () => {
+    const { project, id } = ok(addWall(room, [1500, 1000], [1500, 2000]))
+    expect(looseEnds(project)).toHaveLength(2)
+    const moved = wallOf(ok(dragWall(project, id, [400, -300])).project, id)
+    expect([moved.a, moved.b]).toEqual([[1900, 700], [1900, 1700]])
+  })
+
+  it('muda o comprimento e a altura', () => {
+    const { project, id } = ok(addWall(room, [2000, 0], [2000, 1200]))
+    expect(wallOf(ok(setWallLength(project, id, 900)).project, id).b).toEqual([2000, 900])
+    expect(wallOf(ok(setWall(project, id, { height: 1800 })).project, id).height).toBe(1800)
+    expect(wallOf(ok(setWall(project, id, { height: 2600 })).project, id).height).toBeUndefined()
+  })
+
+  it('canto muito fechado não vira lança', () => {
+    const sharp = draw(blank, [[[0, 0], [4000, 0]], [[4000, 0], [0, 800]]], 0)
+    for (const w of sharp.walls) {
+      for (const [x] of wallFootprint(w, sharp.walls)) expect(x).toBeLessThan(4400)
+    }
+  })
+
+  it('quem caminha de frente para uma parede inclinada desliza nela', () => {
+    const wall = [[0, 0], [3000, 3000], [2900, 3100], [-100, 100]] as Point[]
+    let position: Point = [1500, 1000]
+    for (let i = 0; i < 40; i++) position = step(position, [0, 50], [wall])
+    expect(position[0]).toBeGreaterThan(1800)
+  })
+})
+
+describe('planta desenhada do zero', () => {
+  it('sem nada desenhado, nenhuma ação quebra', () => {
+    expect(planIssues(blank)).toEqual(['Desenhe as paredes sobre a foto'])
+    expect(pick(blank, [0, 0], 100)).toBeNull()
+    expect(addOpening(blank, 'door', [0, 0], 100).ok).toBe(false)
+    expect(addRoom(blank, [0, 0]).ok).toBe(false)
+    expect(ok(clearPlan(project32)).project.walls).toEqual([])
+  })
+
+  it('traços tremidos fecham os cantos exatamente', () => {
+    const room = draw(blank, square)
+    expect(looseEnds(room)).toEqual([])
+    for (const w of room.walls) expect(w.a[0] === w.b[0] || w.a[1] === w.b[1]).toBe(true)
+    expect(area(room, [2000, 1500])).toBeGreaterThan(10)
+  })
+
+  it('fecha o canto quando a mão parou a 11 cm dele', () => {
+    const { project } = ok(addWall(draw(blank, [[[4000, 110], [4000, 3000]]], 0), [0, 0], [3980, 0], 60))
+    expect(wallOf(project, 'parede-1').a).toEqual([4000, 0])
+    expect(wallOf(project, 'parede-2').b).toEqual([4000, 0])
+  })
+
+  it('avisa onde o cômodo está aberto', () => {
+    const open = draw(blank, square.slice(0, 3), 0)
+    expect(looseEnds(open)).toEqual([[0, 0], [0, 3000]])
+    expect(addRoom(open, [2000, 1500]).ok).toBe(false)
+  })
+
+  it.each(both)('refaz o %s inteiro à mão, com as medidas certas', (_, project) => {
+    // Só as paredes copiadas com tremor; portas, janelas e cômodos por toque; e as cotas digitadas.
+    let p = draw(blank, project.walls.map((w): [Point, Point] => [w.a, w.b]), 15, 60)
+    for (const o of project.openings) {
+      const edit = ok(addOpening(p, o.type, centerOf(project, o.id), 200))
+      p = ok(setOpening(edit.project, edit.id, { width: o.width })).project
+    }
+    for (const r of project.rooms) {
+      const edit = ok(addRoom(p, r.point, r.type))
+      p = ok(setRoom(edit.project, edit.id, { name: r.name })).project
+    }
+    expect(planIssues(p)).toEqual([])
+    p = ok(addAllDimensions(p)).project
+
+    const values: Record<string, number> = {}
+    for (const d of p.dimensions) {
+      const [x, y] = project.rooms.find((r) => r.name === p.rooms.find((q) => q.id === d.room)!.name)!.point
+      const real = project.dimensions.find((o) => o.name === d.name && project.rooms.find((r) => r.id === o.room)?.point.join() === [x, y].join())
+      // A cota da cozinha para na soleira da área de serviço, que não se desenha: essa mede outra coisa.
+      if (real && Math.abs(real.value - d.value) < 150) values[d.name] = real.value
+    }
+    expect(Object.keys(values).length).toBeGreaterThan(5)
+    const result = correctDimensions(p, values)
+    if (!result.ok) throw new Error(`${result.message}: ${result.dimensions.join()}`)
+    for (const d of result.project.dimensions) {
+      if (d.name in values) expect(Math.abs(measureDimension(result.project, d)! - values[d.name]), d.name).toBeLessThanOrEqual(10)
+    }
+  })
+
+  it('medida tirada do desenho acompanha a parede; a digitada prende', () => {
+    let p = ok(addRoom(draw(blank, square, 0), [2000, 1500])).project
+    p = ok(addAllDimensions(p)).project
+    expect(p.dimensions.map((d) => d.value)).toEqual([3850, 2850])
+    p = ok(moveWall(p, 'parede-2', 500)).project
+    expect(p.dimensions.map((d) => d.value)).toEqual([4350, 2850])
+    const result = correctDimensions(p, { [p.dimensions[0].name]: 4000 })
+    if (!result.ok) throw new Error(result.message)
+    expect(measureDimension(result.project, result.project.dimensions[0])).toBe(4000)
+  })
+
+  it('mudar a escala leva portas e cômodos junto', () => {
+    let p = ok(addRoom(draw(blank, square, 0), [2000, 1500])).project
+    const door = ok(addOpening(p, 'door', [1000, 3000], 100))
+    p = rescale(door.project, 1.5, 2)
+    expect(wallOf(p, 'parede-1').b).toEqual([6000, 0])
+    expect(p.rooms[0].point).toEqual([3000, 3000])
+    expect(distance(centerOf(p, door.id), [1500, 6000])).toBeLessThan(5)
+    expect(openingOf(p, door.id).width).toBe(800)
+  })
 })

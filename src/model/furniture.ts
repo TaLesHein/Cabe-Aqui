@@ -1,4 +1,4 @@
-import { add, contains, direction, freeArea } from './geometry'
+import { add, covers, direction, freeArea } from './geometry'
 import { isDoor, openingFootprint, wallPieces } from './openings'
 import type { Door, Furniture, Opening, Point, Project, Wall } from './schema'
 
@@ -164,7 +164,7 @@ function openingName(project: Project, opening: Opening, wall: Wall): string {
   const distance = (r: Project['rooms'][number], p: Point) => Math.hypot(r.point[0] - p[0], r.point[1] - p[1])
   const rooms = sides.flatMap((side) =>
     project.rooms
-      .filter((r) => freeArea(project, r.point)?.some((b) => contains(b, side)))
+      .filter((r) => covers(freeArea(project, r.point) ?? [], side))
       .sort((a, b) => distance(a, side) - distance(b, side))
       .slice(0, 1),
   )
@@ -195,7 +195,7 @@ export function furnitureProblems(project: Project): Problem[] {
   const collide = (a: Point[], b: Point[]) => overlapDepth(a, b) > TOUCHING
 
   items.forEach(({ item, footprint, bottom, top }, i) => {
-    if (!areas.some((b) => contains(b, centerOf(footprint)))) blocks.push(`${item.name} está fora dos cômodos`)
+    if (!covers(areas, centerOf(footprint))) blocks.push(`${item.name} está fora dos cômodos`)
     if (top > project.ceilingHeight) blocks.push(`${item.name} passa do teto`)
     if (pieces.some((p) => p.bottom < top && p.top > bottom && collide(p.footprint, footprint))) {
       blocks.push(`${item.name} invade uma parede`)

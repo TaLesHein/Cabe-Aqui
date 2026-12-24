@@ -191,6 +191,10 @@ button { font: inherit; color: inherit; }
 .plan text.chosen { fill: #c2185b; }
 .plan .measure line { stroke: #c2185b; }
 .plan .measure circle, .plan .measure text { fill: #c2185b; }
+.plan .gap { fill: rgba(214, 45, 45, 0.25); stroke: #d62d2d; pointer-events: none; }
+.plan .reference { pointer-events: none; }
+.plan .reference polygon { fill: rgba(194, 24, 91, 0.12); stroke: #c2185b; }
+.plan-frame.erase :is(.wall, .opening, .room) { cursor: pointer; }
 .plan .dot { fill: rgba(255, 255, 255, 0.35); stroke: #c2185b; cursor: grab; }
 .check-list { display: flex; flex-direction: column; gap: 12px; padding: 20px 18px 0; overflow-y: auto; background: #18161b; border-left: 1px solid var(--line); }
 .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }

@@ -87,7 +87,8 @@ export function Panel({ examples, project, onSelect, onCheck, onUpload }: Props)
         ))}
 
         <h2>O que não cabe</h2>
-        {!problems.some((p) => p.level === 'blocks') && (
+        {project.furniture.length === 0 && <p className="notice tight">Esta planta ainda está sem móveis.</p>}
+        {project.furniture.length > 0 && !problems.some((p) => p.level === 'blocks') && (
           <p className="notice ok">Todos os móveis cabem e nenhum impede porta ou janela.</p>
         )}
         {problems.map((p) => (

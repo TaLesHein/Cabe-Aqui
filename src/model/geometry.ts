@@ -11,6 +11,8 @@ const EPSILON = 1e-6
 
 export const add = (p: Point, d: Point, k: number): Point => [p[0] + d[0] * k, p[1] + d[1] * k]
 const cross = (u: Point, v: Point) => u[0] * v[1] - u[1] * v[0]
+/** Num canto muito fechado, a meia-esquadria viraria uma lança; daí em diante, o corte é reto. */
+const MAX_MITRE = 4
 const samePoint = (p: Point, q: Point) => p[0] === q[0] && p[1] === q[1]
 
 export function direction(from: Point, to: Point): Point {
@@ -19,7 +21,7 @@ export function direction(from: Point, to: Point): Point {
 }
 
 /** Ponto em que duas retas (ponto + direção) se cruzam, ou null se forem paralelas. */
-function intersect(p: Point, u: Point, q: Point, v: Point): Point | null {
+export function intersect(p: Point, u: Point, q: Point, v: Point): Point | null {
   const d = cross(u, v)
   if (Math.abs(d) < EPSILON) return null
   return add(p, u, cross([q[0] - p[0], q[1] - p[1]], v) / d)
@@ -50,7 +52,10 @@ function endCorners(wall: Wall, end: 'a' | 'b', walls: Wall[]): [Point, Point] {
   // A face esquerda de uma parede encontra a face direita da outra, e vice-versa.
   const l = intersect(square[0], dir, add(origin, otherLeft, -otherHalf), otherDir)
   const r = intersect(square[1], dir, add(origin, otherLeft, otherHalf), otherDir)
-  return l && r ? [l, r] : square
+  if (!l || !r) return square
+  const reach = MAX_MITRE * Math.max(half, otherHalf)
+  const isSpike = [l, r].some((p) => Math.hypot(p[0] - origin[0], p[1] - origin[1]) > reach)
+  return isSpike ? square : [l, r]
 }
 
 /** Contorno da parede no chão, com 4 pontos. */
@@ -97,84 +102,136 @@ export function clearBounds(project: Project, point: Point): Bounds {
   }
 }
 
-type Grid = { xs: number[]; ys: number[]; blocked: boolean[][] }
-
 export const boundsOf = (points: Point[]): Bounds => {
   const xs = points.map((p) => p[0])
   const ys = points.map((p) => p[1])
   return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }
 }
 
-export const contains = (b: Bounds, [x, y]: Point) => x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY
-
-/**
- * Divide a planta numa grade cujas linhas passam pelas faces das paredes, então cada célula
- * é toda parede ou toda livre. Paredes inclinadas não bloqueiam: o piso passa por baixo delas.
- */
-function buildGrid(project: Project, withDividers: boolean): Grid {
-  const solids = [...project.walls, ...(withDividers ? project.dividers : [])]
-    .filter((w) => w.a[0] === w.b[0] || w.a[1] === w.b[1])
-    .map((w) => boundsOf(wallFootprint(w, project.walls)))
-  const all = projectBounds(project)
-  const lines = (values: number[]) =>
-    [...new Set(values.map((v) => Math.round(v)))].sort((p, q) => p - q)
-  // A margem de 1 mm cria um anel de células externas em volta do apartamento.
-  const xs = lines([all.minX - 1, all.maxX + 1, ...solids.flatMap((s) => [s.minX, s.maxX])])
-  const ys = lines([all.minY - 1, all.maxY + 1, ...solids.flatMap((s) => [s.minY, s.maxY])])
-  const blocked = ys.slice(1).map((y1, r) =>
-    xs.slice(1).map((x1, c) => {
-      const center: Point = [(xs[c] + x1) / 2, (ys[r] + y1) / 2]
-      return solids.some((s) => contains(s, center))
-    }),
-  )
-  return { xs, ys, blocked }
+/** Se o ponto está dentro do polígono. */
+export function inside(polygon: Point[], [x, y]: Point): boolean {
+  let result = false
+  polygon.forEach(([px, py], i) => {
+    const [qx, qy] = polygon[(i + 1) % polygon.length]
+    if (py > y !== qy > y && x < px + ((qx - px) * (y - py)) / (qy - py)) result = !result
+  })
+  return result
 }
 
-/** Espalha a partir de uma célula, como o balde de tinta, até encontrar parede. */
-function flood({ blocked }: Grid, row: number, column: number): boolean[][] {
-  const reached = blocked.map((cells) => cells.map(() => false))
-  const pending = [[row, column]]
-  while (pending.length) {
-    const [r, c] = pending.pop()!
-    if (blocked[r]?.[c] !== false || reached[r][c]) continue
-    reached[r][c] = true
-    pending.push([r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1])
+export const polygonArea = (polygon: Point[]) =>
+  Math.abs(polygon.reduce((sum, p, i) => sum + cross(p, polygon[(i + 1) % polygon.length]), 0) / 2)
+
+/** Superfície do chão, em polígonos convexos que não se sobrepõem. */
+export type Area = Point[][]
+
+export const covers = (area: Area, point: Point) => area.some((p) => inside(p, point))
+
+type Edge = { from: Point; to: Point }
+/** Trapézio entre `top` e `bottom`; `left` e `right` trazem o x em cima e embaixo. */
+type Cell = { band: number; top: number; bottom: number; left: Point; right: Point; solid: boolean }
+
+const xAt = ({ from, to }: Edge, y: number) => from[0] + ((to[0] - from[0]) * (y - from[1])) / (to[1] - from[1])
+/** Fresta menor que isto, em mm, é arredondamento e não passagem. */
+const CRACK = 0.5
+const MARGIN = 100
+
+/**
+ * Corta a planta em faixas horizontais, uma a cada canto ou cruzamento de paredes. Dentro da faixa
+ * nenhuma face se cruza, então cada pedaço entre duas faces é um trapézio, todo parede ou todo livre.
+ * Funciona igual para parede reta e inclinada.
+ */
+function split(footprints: Point[][]): Cell[] {
+  if (footprints.length === 0) return []
+  const solids = footprints.map((polygon) => polygon.map(([x, y]): Point => [Math.round(x), Math.round(y)]))
+  const all = boundsOf(solids.flat())
+  const [minX, maxX, minY, maxY] = [all.minX - MARGIN, all.maxX + MARGIN, all.minY - MARGIN, all.maxY + MARGIN]
+
+  const edges = solids.flatMap((polygon) =>
+    polygon.flatMap((p, i): Edge[] => {
+      const q = polygon[(i + 1) % polygon.length]
+      return p[1] === q[1] ? [] : [p[1] < q[1] ? { from: p, to: q } : { from: q, to: p }]
+    }),
+  )
+  const heights = new Set([minY, maxY, ...solids.flat().map((p) => p[1])])
+  edges.forEach((e, i) => {
+    for (const f of edges.slice(i + 1)) {
+      if (e.from[0] === e.to[0] && f.from[0] === f.to[0]) continue
+      const p = intersect(e.from, direction(e.from, e.to), f.from, direction(f.from, f.to))
+      if (p && p[1] > Math.max(e.from[1], f.from[1]) && p[1] < Math.min(e.to[1], f.to[1])) heights.add(Math.round(p[1]))
+    }
+  })
+
+  const ys = [...heights].sort((p, q) => p - q)
+  // As bordas da folha: o que sobra entre elas e as paredes é o lado de fora.
+  const border = [minX, maxX].map((x): Edge => ({ from: [x, minY], to: [x, maxY] }))
+  return ys.slice(1).flatMap((bottom, band) => {
+    const top = ys[band]
+    const middle = (top + bottom) / 2
+    const crossing = [...border, ...edges]
+      .filter((e) => e.from[1] <= top && e.to[1] >= bottom)
+      .sort((e, f) => xAt(e, middle) - xAt(f, middle))
+    return crossing.slice(1).flatMap((right, i): Cell[] => {
+      const left = crossing[i]
+      const [x0, x1] = [xAt(left, middle), xAt(right, middle)]
+      if (x1 - x0 < 1e-3) return []
+      const solid = solids.some((polygon) => inside(polygon, [(x0 + x1) / 2, middle]))
+      return [{
+        band, top, bottom, solid,
+        left: [xAt(left, top), xAt(left, bottom)],
+        right: [xAt(right, top), xAt(right, bottom)],
+      }]
+    })
+  })
+}
+
+/** Espalha a partir de um pedaço, como o balde de tinta, até encontrar parede. */
+function flood(cells: Cell[], start: Cell): Set<Cell> {
+  const bands: Cell[][] = []
+  for (const c of cells) (bands[c.band] ??= []).push(c)
+  const reached = new Set([start])
+  for (const c of reached) {
+    for (const [step, mine, theirs] of [[-1, 0, 1], [1, 1, 0]]) {
+      for (const n of bands[c.band + step] ?? []) {
+        const shared = Math.min(c.right[mine], n.right[theirs]) - Math.max(c.left[mine], n.left[theirs])
+        if (!n.solid && shared > CRACK) reached.add(n)
+      }
+    }
   }
   return reached
 }
 
-/** Junta as células vizinhas de cada linha em retângulos. */
-function toRectangles({ xs, ys }: Grid, included: (row: number, column: number) => boolean): Bounds[] {
-  const rectangles: Bounds[] = []
-  for (let r = 0; r < ys.length - 1; r++) {
-    let current: Bounds | null = null
-    for (let c = 0; c < xs.length - 1; c++) {
-      if (!included(r, c)) current = null
-      else if (current) current.maxX = xs[c + 1]
-      else rectangles.push((current = { minX: xs[c], minY: ys[r], maxX: xs[c + 1], maxY: ys[r + 1] }))
-    }
+const toPolygon = ({ top, bottom, left, right }: Cell): Point[] =>
+  [[left[0], top], [right[0], top], [right[1], bottom], [left[1], bottom]]
+
+/** O projeto nunca é alterado no lugar, então o corte dele pode ser guardado e reaproveitado. */
+const splits = new WeakMap<Project, Cell[]>()
+function cellsOf(project: Project): Cell[] {
+  let cells = splits.get(project)
+  if (!cells) {
+    cells = split([...project.walls, ...project.dividers].map((w) => wallFootprint(w, project.walls)))
+    splits.set(project, cells)
   }
-  return rectangles
+  return cells
 }
 
 /**
- * Piso livre do cômodo em que o ponto está, em retângulos que não se sobrepõem.
- * Devolve null se o ponto cai numa parede ou se falta parede e o cômodo vaza para fora.
+ * Piso livre do cômodo em que o ponto está. Devolve null se o ponto cai numa parede ou se falta
+ * parede e o cômodo vaza para fora.
  */
-export function freeArea(project: Project, point: Point): Bounds[] | null {
-  const grid = buildGrid(project, true)
-  const column = grid.xs.findIndex((x, i) => point[0] >= x && point[0] < grid.xs[i + 1])
-  const row = grid.ys.findIndex((y, i) => point[1] >= y && point[1] < grid.ys[i + 1])
-  if (grid.blocked[row]?.[column] !== false) return null
-  const reached = flood(grid, row, column)
-  return reached[0][0] ? null : toRectangles(grid, (r, c) => reached[r][c])
+export function freeArea(project: Project, point: Point): Area | null {
+  const cells = cellsOf(project)
+  const start = cells.find((c) => !c.solid && inside(toPolygon(c), point))
+  if (!start) return null
+  const reached = flood(cells, start)
+  return reached.has(cells[0]) ? null : cells.filter((c) => reached.has(c)).map(toPolygon)
 }
 
 /** Tudo que está dentro do contorno externo, com paredes e shafts. */
-export function builtArea(project: Project): Bounds[] {
-  const grid = buildGrid(project, false)
-  const outside = flood(grid, 0, 0)
-  return toRectangles(grid, (r, c) => !outside[r][c])
+export function builtArea(project: Project): Area {
+  const cells = split(project.walls.map((w) => wallFootprint(w, project.walls)))
+  if (cells.length === 0) return []
+  const outside = flood(cells, cells[0])
+  return cells.filter((c) => !outside.has(c)).map(toPolygon)
 }
 
 /** Distância de face a face entre as duas paredes de uma cota, ou null se não forem paralelas. */
