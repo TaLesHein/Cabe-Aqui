@@ -98,3 +98,74 @@ export function woodGrainTexture(color: string): THREE.CanvasTexture {
   texture.anisotropy = 8
   return texture
 }
+
+const repeating = (canvas: HTMLCanvasElement) => {
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 8
+  return texture
+}
+
+/** Fachada com `cells` janelas por `cells` andares: de dia o vidro, de noite as que estão acesas. */
+export function facadeTextures(cells: number) {
+  const cell = 64
+  const canvases = [0, 1].map(() => Object.assign(document.createElement('canvas'), { width: cells * cell, height: cells * cell }))
+  const [day, night] = canvases.map((c) => c.getContext('2d')!)
+  const random = seededRandom(17)
+  day.fillStyle = '#ffffff'
+  day.fillRect(0, 0, cells * cell, cells * cell)
+  night.fillStyle = '#000000'
+  night.fillRect(0, 0, cells * cell, cells * cell)
+  for (let i = 0; i < cells; i++) {
+    for (let j = 0; j < cells; j++) {
+      const [x, y] = [i * cell, j * cell]
+      day.fillStyle = 'rgba(0,0,0,.12)'
+      day.fillRect(x, y + cell - 4, cell, 4)
+      day.fillStyle = ['#7f97a8', '#8ea5b4', '#6d8595', '#a3b0b8'][Math.floor(random() * 4)]
+      day.fillRect(x + 14, y + 14, 36, 28)
+      day.fillStyle = '#e8e8e6'
+      day.fillRect(x + 31, y + 14, 2, 28)
+      day.fillRect(x + 12, y + 42, 40, 3)
+      if (random() < 0.35) {
+        night.fillStyle = ['#ffcf87', '#ffe2b0', '#dfe8ff'][Math.floor(random() * 3)]
+        night.fillRect(x + 14, y + 14, 36, 28)
+      }
+    }
+  }
+  const [map, lit] = canvases.map(repeating)
+  return { map, lit }
+}
+
+/** Um quarteirão visto de cima, com calçada e metade de cada rua em volta. Medidas em metros. */
+export function streetTexture(block: number, street: number, sidewalk: number): THREE.CanvasTexture {
+  const size = 1024
+  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size })
+  const g = canvas.getContext('2d')!
+  const random = seededRandom(5)
+  const px = size / block
+  const square = (inset: number, color: string) => {
+    g.fillStyle = color
+    g.fillRect(inset * px, inset * px, size - 2 * inset * px, size - 2 * inset * px)
+  }
+  square(0, '#6e7072')
+  // Metade da faixa em cada borda; o quarteirão vizinho desenha a outra metade.
+  g.fillStyle = '#e9e6dc'
+  for (let at = 6; at < block - 6; at += 4) {
+    for (const edge of [0, size - 0.08 * px]) {
+      g.fillRect(at * px, edge, 2 * px, 0.08 * px)
+      g.fillRect(edge, at * px, 0.08 * px, 2 * px)
+    }
+  }
+  square(street / 2, '#c4c0b6')
+  square(street / 2 + sidewalk, '#b4bca3')
+  const inset = street / 2 + sidewalk
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = `rgba(${random() < 0.5 ? '60,80,40' : '200,205,160'},.06)`
+    const [x, y, r] = [inset + 1 + random() * (block - 2 * inset - 2), inset + 1 + random() * (block - 2 * inset - 2), 0.15 + random() * 0.35]
+    g.beginPath()
+    g.arc(x * px, y * px, r * px, 0, 7)
+    g.fill()
+  }
+  return repeating(canvas)
+}

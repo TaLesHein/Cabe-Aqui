@@ -6,7 +6,7 @@ import { DATA_ID, fileName, visitFile, type Visit } from './file'
 const template = `<head><title>Cabe Aqui</title></head><script type="application/json" id="${DATA_ID}"></script><script>app()</script>`
 const visitOf = (name: string): Visit => {
   const project = { ...singleRoom(3000, 3300, 'bedroom'), name }
-  return { project, rooms: arrange(project), choices: { comodo: 1 } }
+  return { project, rooms: arrange(project), choices: { comodo: 1 }, floor: 5 }
 }
 const dataIn = (html: string) => JSON.parse(html.match(/<script type="application\/json"[^>]*>(.*?)<\/script>/s)![1])
 

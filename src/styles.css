@@ -309,6 +309,7 @@ button { font: inherit; color: inherit; }
 .inspector h2 { margin: 0; font-size: 19px; line-height: 1.2; }
 .field { display: flex; align-items: center; gap: 10px; }
 .field > span:first-child { flex: 1; }
+.panel .field select { width: 130px; }
 .field small { display: block; color: var(--danger); }
 .field :is(input, select), .dimensions input[type='text'] {
   flex: none; width: 84px; min-height: 40px; padding: 6px 8px; text-align: right; font: inherit; font-variant-numeric: tabular-nums; color: inherit;

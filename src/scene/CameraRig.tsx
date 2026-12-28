@@ -3,9 +3,10 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { entranceViewpoint, findPath, obstacles, roomAreas, roomAt, step, viewpoint } from '../model/collision'
+import { outerDoors } from '../model/building'
 import { projectBounds } from '../model/geometry'
 import type { Point, Project } from '../model/schema'
-import { useViewer } from '../store'
+import { useFloor, useViewer } from '../store'
 import { walkInput } from '../walkInput'
 import { overviewFor } from './overview'
 import { toMeters } from './units'
@@ -56,6 +57,8 @@ export function CameraRig({ project }: { project: Project }) {
   const doors = useViewer((s) => s.doors)
   const hasFurniture = useViewer((s) => s.furniture)
 
+  const isHigh = useFloor() > 0
+
   const controls = useRef<OrbitControls | null>(null)
   const transition = useRef<Transition | null>(null)
   const handledRequest = useRef(cameraRequest)
@@ -75,10 +78,20 @@ export function CameraRig({ project }: { project: Project }) {
   const marker = useRef<THREE.Mesh>(null)
 
   const walls = useMemo(
-    () => obstacles(hasFurniture ? project : { ...project, furniture: [] }, doors),
-    [project, doors, hasFurniture],
+    () => [
+      ...obstacles(hasFurniture ? project : { ...project, furniture: [] }, doors),
+      // Do primeiro andar para cima não há chão do outro lado.
+      ...(isHigh ? outerDoors(project) : []),
+    ],
+    [project, doors, hasFurniture, isHigh],
   )
   const areas = useMemo(() => roomAreas(project), [project])
+
+  // Quem estava na rua quando o apartamento subiu volta para a porta de entrada.
+  useEffect(() => {
+    const w = walker.current
+    if (isHigh && w.active && !roomAt(areas, w.position)) useViewer.getState().walkTo(null)
+  }, [isHigh, areas])
 
   useEffect(() => {
     const orbit = new OrbitControls(camera, canvas)

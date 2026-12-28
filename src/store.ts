@@ -1,9 +1,11 @@
 import { create } from 'zustand'
 import type { DoorStates } from './model/openings'
 
-export type Settings = { night: boolean; ceiling: boolean; dimensions: boolean; shadows: boolean; furniture: boolean }
+export type Settings = { night: boolean; ceiling: boolean; dimensions: boolean; shadows: boolean; furniture: boolean; surroundings: boolean }
 
 type ViewerState = Settings & {
+  /** Andar do apartamento; zero é o térreo. */
+  floor: number
   mode: 'orbit' | 'walk'
   /** Cômodo em que o caminhar começa; null começa na porta de entrada. */
   startRoom: string | null
@@ -15,6 +17,7 @@ type ViewerState = Settings & {
   /** A pessoa já andou alguma vez: a explicação de como caminhar não precisa mais aparecer. */
   hasWalked: boolean
   set: (settings: Partial<Settings>) => void
+  setFloor: (floor: number) => void
   goToOverview: () => void
   walkTo: (room: string | null) => void
   setRoomName: (name: string | null) => void
@@ -30,6 +33,8 @@ export const useViewer = create<ViewerState>((set) => ({
   dimensions: true,
   shadows: true,
   furniture: true,
+  surroundings: true,
+  floor: 0,
   mode: 'orbit',
   startRoom: null,
   cameraRequest: 0,
@@ -37,6 +42,7 @@ export const useViewer = create<ViewerState>((set) => ({
   doors: {},
   hasWalked: false,
   set: (settings) => set(settings),
+  setFloor: (floor) => set({ floor }),
   // O teto sai antes de a câmera atravessá-lo; ao chegar no cômodo, ele volta.
   goToOverview: () => set((s) => ({ mode: 'orbit', ceiling: false, roomName: null, cameraRequest: s.cameraRequest + 1 })),
   walkTo: (startRoom) => set((s) => ({ mode: 'walk', startRoom, ceiling: false, cameraRequest: s.cameraRequest + 1 })),
@@ -45,3 +51,6 @@ export const useViewer = create<ViewerState>((set) => ({
   setHasWalked: () => set({ hasWalked: true }),
   resetView: () => set({ mode: 'orbit', ceiling: false, roomName: null, doors: {} }),
 }))
+
+/** O andar que a cena mostra: sem o entorno, o apartamento volta para o chão. */
+export const useFloor = () => useViewer((s) => (s.surroundings ? s.floor : 0))

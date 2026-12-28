@@ -26,6 +26,7 @@ class Peca:
         self.a = np.zeros((self.h, self.w), np.uint8)
         self.m = np.zeros((self.h, self.w), np.uint8)
         self.marca = marca
+        self.vidro = 1.0  # abaixo de 1, deixa ver o que está embaixo
 
     def _caixa(self, x0, y0, x1, y1):
         return (int(round(x0 * self.w)), int(round(y0 * self.h)), int(round(x1 * self.w)) - 1, int(round(y1 * self.h)) - 1)
@@ -115,6 +116,10 @@ def cama(r, w, d):
         for _ in range(int(r.integers(0, 5))):  # dobras
             x = r.uniform(.1, .9)
             p.linha(x, r.uniform(y, 1), x + r.uniform(-.25, .25), r.uniform(y, 1), cor(r, 120, 230))
+        if r.random() < .2:  # costura em quadrados
+            c, n = cor(r, 100, 220), int(r.integers(4, 10))
+            for i in range(1, n):
+                p.linha(i / n, y, i / n, 1, c).linha(0, y + (1 - y) * i / n, 1, y + (1 - y) * i / n, c)
     if r.random() < .5:  # manta de través
         y = r.uniform(.5, .8)
         p.bloco(0, y, 1, y + r.uniform(.1, .28), tecido(r), t if r.random() < .5 else None, relevo=r.uniform(0, 30))
@@ -164,8 +169,16 @@ def armario(r, w, d):
 def mesa(r, w, d):
     p, t = Peca(r, w, d, MESA), traco(r)
     c = madeira(r) if r.random() < .6 else (claro(r) if r.random() < .6 else cor(r, 120, 210, 15))
-    redonda = r.random() < .12
-    p.bloco(0, 0, 1, 1, c, t, raio=r.choice([0, 0, .1, .25]), oval=redonda, relevo=r.uniform(0, 45))
+    # de lados iguais, a oval é um círculo; com raio .5, as pontas viram meia-lua
+    oval = r.random() < (.6 if .85 < w / d < 1.18 else .15)
+    if r.random() < .22:  # tampo de vidro
+        c, p.vidro = (r.uniform(150, 225), r.uniform(165, 230), r.uniform(140, 215)), r.uniform(.3, .75)
+    p.bloco(0, 0, 1, 1, c, t if r.random() < .8 else None, raio=r.choice([0, 0, .1, .25, .5]), oval=oval, relevo=r.uniform(0, 45))
+    if r.random() < .25:  # prato ou bandeja, com ou sem enfeite
+        q = r.uniform(.14, .3)
+        p.circulo(.5, .5, q, claro(r) if r.random() < .6 else tecido(r)).circulo(.5, .5, q, t, 1)
+        for _ in range(int(r.integers(0, 6))):
+            p.circulo(.5 + r.uniform(-.08, .08), .5 + r.uniform(-.08, .08), r.uniform(.04, .08), tecido(r))
     if r.random() < .5:  # vaso no meio
         for _ in range(12):
             a, q = r.uniform(0, 6.3), r.uniform(.05, .2) * min(p.w, p.h)
@@ -185,7 +198,7 @@ def cadeira(r, w, d):
     """O encosto fica no alto; quem senta olha para baixo."""
     p, t = Peca(r, w, d, CADEIRA), traco(r)
     c = tecido(r) if r.random() < .6 else madeira(r)
-    p.bloco(.02, .02, .98, .98, c, t, r.uniform(.08, .35), relevo=r.uniform(0, 35))
+    p.bloco(.02, .02, .98, .98, c, t, r.uniform(.08, .5), relevo=r.uniform(0, 35))
     p.bloco(.02, 0, .98, r.uniform(.12, .25), tuple(v * r.uniform(.6, 1) for v in c), t, .2)
     return p
 
@@ -242,8 +255,13 @@ def risco(r, w, d):
 def tapete(r, w, d):
     p, c = Peca(r, w, d, TAPETE), cor(r, 90, 235, 14)
     raio = r.choice([0, .15, .3], p=[.7, .15, .15])
-    p.bloco(0, 0, 1, 1, c, traco(r) if r.random() < .3 else None, raio, oval=r.random() < .1)
-    if r.random() < .25:  # barra de outra cor
+    borda, jeito = traco(r) if r.random() < .3 else None, r.random()
+    if jeito < .12:  # em arco: um dos lados é redondo
+        x = r.uniform(.3, .6)
+        p.bloco(0, 0, 1, 1, c, borda, .5).bloco(*((0, 0, x, 1) if r.random() < .5 else (1 - x, 0, 1, 1)), c)
+    else:
+        p.bloco(0, 0, 1, 1, c, borda, raio, oval=jeito < (.75 if .85 < w / d < 1.18 else .2))
+    if raio == 0 and jeito >= .75 and r.random() < .3:  # barra de outra cor
         p.bloco(.05, .05, .95, .95, cor(r, 90, 235, 14), None, raio)
     jeito = r.random()
     if jeito < .3:  # listras
@@ -253,7 +271,7 @@ def tapete(r, w, d):
                 p.linha(0, i / n, 1, i / n, cor(r, 80, 240, 10), int(r.integers(1, 3)))
             else:
                 p.linha(i / n, 0, i / n, 1, cor(r, 80, 240, 10), int(r.integers(1, 3)))
-    elif jeito < .7:
+    elif jeito < .75:
         p.im += r.normal(0, r.uniform(4, 18), (p.h, p.w, 1)).astype(np.float32)
     return p
 
@@ -431,7 +449,7 @@ class Quarto:
             z = self.im[u, v]
             z *= 1 - .35 * a[:z.shape[0], :z.shape[1], None]
         z = self.im[aqui]
-        z[a > 0] = im[a > 0]
+        z[a > 0] = im[a > 0] * p.vidro + z[a > 0] * (1 - p.vidro)
         z = self.mapa[aqui]
         z[m > 0] = m[m > 0]
         if p.marca != TAPETE:
@@ -458,7 +476,8 @@ class Quarto:
 def _dormir(q):
     r = q.r
     if r.random() < .15:
-        q.tenta(tapete, r.uniform(1200, 2400), r.uniform(1000, 1900), longe=r.uniform(100, 900))
+        w, d = r.uniform(1200, 2400), r.uniform(1000, 1900)
+        q.tenta(tapete, w if r.random() < .6 else d, d, longe=r.uniform(100, 900))
     dupla = r.random() < .25
     larg = r.uniform(780, 1000) if dupla or r.random() < .4 else r.uniform(1350, 1950)
     prof = r.uniform(1850, 2050)
@@ -499,6 +518,8 @@ def _senta(q, parede, meio, prof):
 def _jantar(q, longe_max=1500):
     r = q.r
     comp, larg = r.uniform(700, 2200), r.uniform(650, 1000)
+    if r.random() < .3:  # tão larga quanto comprida: em geral, redonda
+        comp = larg = r.uniform(750, 1350)
     c = r.uniform(380, 540)
     i = int(r.integers(4))
     encosta = r.random() < .45
@@ -507,17 +528,22 @@ def _jantar(q, longe_max=1500):
     if total < larg + 2 * c:
         return
     onde = r.uniform(c * .8, total - larg - c * .8)
-    n = max(1, int(comp // 600))
+    n = max(1, int(comp // 600)) if comp != larg else 1
     entra = r.uniform(-60, c * .55)  # quanto a cadeira entra embaixo da mesa
     postos = []
     for j in range(n):
         s = longe + (j + .5) * comp / n - c / 2
         # de lado para a parede: a cadeira da esquerda olha para a direita, e vice-versa
         postos += [(onde - c + entra, s, 3), (onde + larg - entra, s, 1)]
-    if not encosta and r.random() < .3:
+    if not encosta and r.random() < (.75 if comp == larg else .3):
         postos += [(onde + larg / 2 - c / 2, longe - c + entra, 0), (onde + larg / 2 - c / 2, longe + comp - entra, 2)]
     antes = q.cheio.copy()
-    if not q.por(mesa, larg, comp, i, onde, longe):
+    sorte = int(r.integers(1 << 30))
+
+    def tampo(_, w, d):  # é desenhado antes e depois das cadeiras, e precisa sair igual
+        return mesa(np.random.default_rng(sorte), w, d)
+
+    if not q.por(tampo, larg, comp, i, onde, longe):
         return
     q.cheio[:] = antes
     if comp > 1200 and r.random() < .3:  # um dos lados tem banco no lugar das cadeiras
@@ -527,12 +553,12 @@ def _jantar(q, longe_max=1500):
     for x, s, vira in postos:
         if x >= 0 and s >= 0:
             q.por(cadeira, c, c, i, x, s, vira, True)
-    q.por(mesa, larg, comp, i, onde, longe, 0, True)
+    q.por(tampo, larg, comp, i, onde, longe, 0, True)
 
 
 def _estar(q):
     r = q.r
-    larg, canto = r.uniform(1400, 2700), r.random() < .3
+    larg, canto = r.uniform(1400, 2700), r.random() < .4
     prof = r.uniform(1300, 1750) if canto else r.uniform(780, 1000)
     i = int(r.integers(4))
     total = (q.lado(i) - 2 * q.folga) / q.k
@@ -548,7 +574,8 @@ def _estar(q):
     outro = total - (onde + larg / 2) - w / 2  # a parede da frente corre no outro sentido, mas `por` mede igual
     q.por(tv, w, d, (i + 2) % 4, min(max(0, total - outro - w), max(0, total - w)))
     if r.random() < .5:  # mesa de centro, que fica no meio da sala
-        q.por(mesa, r.uniform(450, 1000), r.uniform(400, 700), i, onde + larg * r.uniform(.25, .5), longe + prof + r.uniform(250, 600))
+        w, d = r.uniform(450, 1000), r.uniform(400, 700)
+        q.por(mesa, w, w if r.random() < .4 else d, i, onde + larg * r.uniform(.25, .5), longe + prof + r.uniform(250, 600))
     for _ in range(int(r.integers(0, 3))):  # poltronas
         t = r.uniform(650, 900)
         q.tenta(sofa, t, t)
@@ -719,7 +746,9 @@ def revelar(r, im, mapa, lado):
         im = cv2.resize(cv2.resize(im, None, fx=s, fy=s, interpolation=cv2.INTER_AREA), (lado, lado), interpolation=cv2.INTER_LINEAR)
     if r.random() < .5:
         im = im * (1 + ruido(r, lado, lado, lado / r.uniform(1.5, 4)) * r.uniform(.02, .15))[..., None]
-        im = im * r.uniform(.55, 1.08) * (1 + r.normal(0, .05, 3)) + r.uniform(0, 25)
+        if r.random() < .3:  # sombra de quem fotografa
+            im = im * (1 - np.clip(ruido(r, lado, lado, lado / 1.5) * .5 + .2, 0, .45))[..., None]
+        im = im * r.uniform(.5, 1.08) * (1 + r.normal(0, .05, 3)) + r.uniform(0, 25)
     if r.random() < .5:
         im = cv2.GaussianBlur(im, (0, 0), r.uniform(.3, 1.4))
     im = np.clip(im + r.normal(0, r.uniform(0, 6), im.shape), 0, 255).astype(np.uint8)

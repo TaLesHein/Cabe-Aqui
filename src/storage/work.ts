@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MAX_FLOOR } from '../model/building'
 import { projectSchema } from '../model/schema'
 import { readingSchema } from '../reader/reading'
 import type { Draft } from '../ui/CheckScreen'
@@ -21,8 +22,13 @@ const workSchema = z.object({
     .nullable(),
   typed: z.record(z.string(), z.string()),
   checked: z.array(z.string()),
-  /** Quando a pessoa está no 3D: a planta que o gerou e a arrumação escolhida em cada cômodo. */
-  view: z.object({ project: projectSchema, choices: z.record(z.string(), z.number().int().nonnegative()) }).nullable(),
+  /** Quando a pessoa está no 3D: a planta que o gerou e a arrumação escolhida em cada cômodo e o andar. */
+  view: z.object({
+    project: projectSchema,
+    choices: z.record(z.string(), z.number().int().nonnegative()),
+    /** Projeto guardado antes de o andar existir abre no térreo. */
+    floor: z.number().int().min(0).max(MAX_FLOOR).default(0),
+  }).nullable(),
 })
 
 type Stored = z.infer<typeof workSchema>

@@ -29,6 +29,8 @@ export function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'upload' })
   const [draft, setDraft] = useState<Draft | null>(null)
   const resetView = useViewer((s) => s.resetView)
+  const floor = useViewer((s) => s.floor)
+  const setFloor = useViewer((s) => s.setFloor)
 
   /** O projeto guardado, para a primeira tela oferecer. */
   const [saved, setSaved] = useState<Work | null>(null)
@@ -41,9 +43,9 @@ export function App() {
 
   const work = useMemo<Work | null>(() => {
     if (!draft || !hasWork(draft)) return null
-    const view = screen.name === 'view' && !screen.example ? { project: screen.project, choices: screen.choices } : null
+    const view = screen.name === 'view' && !screen.example ? { project: screen.project, choices: screen.choices, floor } : null
     return { savedAt: Date.now(), draft, view }
-  }, [draft, screen])
+  }, [draft, screen, floor])
   const saveFailed = useAutosave(work)
 
   const view = (project: Project, example: boolean, choices: Record<string, number> = {}) => {
@@ -67,12 +69,16 @@ export function App() {
       URL.revokeObjectURL(draft.image.url)
     }
     setDraft(null)
+    // Outra planta pode ser de outro prédio.
+    setFloor(0)
     setScreen({ name: 'upload' })
   }
   const resume = ({ draft, view: last }: Work) => {
     setDraft(draft)
-    if (last) view(last.project, false, last.choices)
-    else setScreen({ name: 'check' })
+    if (last) {
+      setFloor(last.floor)
+      view(last.project, false, last.choices)
+    } else setScreen({ name: 'check' })
   }
   const discard = (work: Work) => {
     deleteWork().catch(() => {})
@@ -111,7 +117,7 @@ export function App() {
           onSelect={(p) => p !== project && view(p, true)}
           onCheck={example ? undefined : () => setScreen({ name: 'check' })}
           onUpload={startOver}
-          onDownload={() => downloadVisit({ project: screen.project, rooms, choices })}
+          onDownload={() => downloadVisit({ project: screen.project, rooms, choices, floor })}
         />
         {saveFailed && <SaveFailed />}
       </>

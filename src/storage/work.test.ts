@@ -26,7 +26,7 @@ const store = (work: Work) => {
 it('volta igual, com a foto, as medidas digitadas e a arrumação', () => {
   const project = drawnPlan()
   const room = arrange(project)[0].room
-  const work: Work = { savedAt: 5, draft: drawn(), view: { project, choices: { [room]: 2 } } }
+  const work: Work = { savedAt: 5, draft: drawn(), view: { project, choices: { [room]: 2 }, floor: 8 } }
   const back = unpack(store(work))
   expect(back.view).toEqual(work.view)
   expect(back.savedAt).toBe(5)
@@ -56,4 +56,10 @@ it('só abrir a foto ainda não é um projeto', () => {
   expect(hasWork(blankDraft(image))).toBe(false)
   expect(hasWork(drawn())).toBe(true)
   expect(hasWork({ ...blankDraft(image), reference: { kind: 'line', line: [[0, 0], [1, 0]], length: null } })).toBe(true)
+})
+
+it('projeto guardado antes de o andar existir abre no térreo', () => {
+  const old = store({ savedAt: 1, draft: drawn(), view: { project: drawnPlan(), choices: {}, floor: 3 } })
+  const { floor: _, ...view } = old.view!
+  expect(unpack({ ...old, view }).view!.floor).toBe(0)
 })

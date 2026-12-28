@@ -40,14 +40,10 @@ export function Apartment({ project }: { project: Project }) {
         </mesh>
       )}
 
-      {/* Laje sob o apartamento e terreno em volta */}
+      {/* Laje sob o apartamento */}
       <mesh position={[cx, -0.06, cz]} receiveShadow>
         <boxGeometry args={[width + 0.9, 0.06, depth + 0.9]} />
         <meshStandardMaterial color="#a9a49c" roughness={0.9} />
-      </mesh>
-      <mesh position={[cx, -0.09, cz]} rotation-x={-Math.PI / 2} receiveShadow>
-        <planeGeometry args={[200, 200]} />
-        <meshStandardMaterial color="#c9cfc4" roughness={0.95} />
       </mesh>
     </>
   )

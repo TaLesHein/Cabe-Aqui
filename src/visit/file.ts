@@ -1,8 +1,8 @@
 import type { RoomLayouts } from '../model/arrange'
 import type { Project } from '../model/schema'
 
-/** O que o arquivo baixado leva: a planta e as arrumações, com a escolhida. A foto da planta não vai. */
-export type Visit = { project: Project; rooms: RoomLayouts[]; choices: Record<string, number> }
+/** O que o arquivo baixado leva: a planta e as arrumações, com a escolhida, e o andar. A foto da planta não vai. */
+export type Visit = { project: Project; rooms: RoomLayouts[]; choices: Record<string, number>; floor: number }
 
 /** Nome do modelo que o site publica: o visualizador inteiro numa página só, sem planta nenhuma. */
 export const TEMPLATE = 'visita.html'

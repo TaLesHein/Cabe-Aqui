@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { useMemo, useState } from 'react'
 import { furnish } from '../model/arrange'
 import '../styles.css'
+import { useViewer } from '../store'
 import { ApartmentView } from '../ui/ApartmentView'
 import { DATA_ID, type Visit } from './file'
 
@@ -24,4 +25,5 @@ function VisitPage({ visit }: { visit: Visit }) {
 }
 
 const visit = JSON.parse(document.getElementById(DATA_ID)!.textContent!) as Visit
+useViewer.getState().setFloor(visit.floor)
 createRoot(document.getElementById('root')!).render(<VisitPage visit={visit} />)

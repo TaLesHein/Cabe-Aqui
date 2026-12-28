@@ -18,12 +18,17 @@ const NIGHT = {
 /** Com teto, o sol só entra pelas janelas; isto imita a luz que rebate nas paredes claras. */
 const INDOOR_BOOST = { day: 2.2, night: 8 }
 
+/** Onde a neblina começa e onde cobre tudo, em metros. Do alto se vê mais longe. */
+const CITY_FOG = [110, 380] as const
+const PLAIN_FOG = [45, 130] as const
+
 const SHADOW_MAP = isLightDevice ? 1024 : 2048
 
 export function Lights({ bounds }: { bounds: Bounds }) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const night = useViewer((s) => s.night)
+  const surroundings = useViewer((s) => s.surroundings)
   const shadows = useViewer((s) => s.shadows)
   const light = night ? NIGHT : DAY
   const hasCeiling = useViewer((s) => s.ceiling)
@@ -58,7 +63,7 @@ export function Lights({ bounds }: { bounds: Bounds }) {
   return (
     <>
       <color attach="background" args={[light.sky]} />
-      <fog attach="fog" args={[light.sky, 45, 130]} />
+      <fog attach="fog" args={[light.sky, ...(surroundings ? CITY_FOG : PLAIN_FOG)]} />
       <hemisphereLight args={[light.hemiSky, light.hemiGround]} intensity={light.hemi * boost} />
       <primitive object={target} />
       <directionalLight

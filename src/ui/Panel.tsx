@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { heightAboveStreet, MAX_FLOOR } from '../model/building'
 import { furnitureProblems } from '../model/furniture'
 import { measureDimension } from '../model/geometry'
 import type { Project } from '../model/schema'
@@ -7,6 +8,7 @@ import { formatMeters, formatNumber } from './format'
 import { Icon } from './Icon'
 
 const TOGGLES: { key: keyof Settings; label: string }[] = [
+  { key: 'surroundings', label: 'Mostrar o entorno' },
   { key: 'furniture', label: 'Mostrar móveis' },
   { key: 'night', label: 'Modo noturno' },
   { key: 'ceiling', label: 'Mostrar teto' },
@@ -86,6 +88,22 @@ export function Panel({ examples = [], project, leftOut, layouts, onLayout, onSe
             </button>
           ))}
         </div>
+
+        {viewer.surroundings && (
+          <>
+            <h2>Vista</h2>
+            <label className="field">
+              <span>Andar do apartamento</span>
+              <select value={viewer.floor} onChange={(e) => viewer.setFloor(Number(e.target.value))}>
+                {Array.from({ length: MAX_FLOOR + 1 }, (_, n) => <option key={n} value={n}>{n === 0 ? 'Térreo' : `${n}º andar`}</option>)}
+              </select>
+            </label>
+            <p className="hint">
+              {viewer.floor > 0 && `O piso fica a uns ${Math.round(heightAboveStreet(project, viewer.floor) / 1000)} m da rua. `}
+              Os prédios em volta são ilustrativos, não os da sua rua.
+            </p>
+          </>
+        )}
 
         <h2>Ambiente</h2>
         {TOGGLES.map(({ key, label }) => (
