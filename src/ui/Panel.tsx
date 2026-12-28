@@ -10,6 +10,7 @@ import { Icon } from './Icon'
 const TOGGLES: { key: keyof Settings; label: string }[] = [
   { key: 'surroundings', label: 'Mostrar o entorno' },
   { key: 'furniture', label: 'Mostrar móveis' },
+  { key: 'passThrough', label: 'Atravessar os móveis ao caminhar' },
   { key: 'night', label: 'Modo noturno' },
   { key: 'ceiling', label: 'Mostrar teto' },
   { key: 'dimensions', label: 'Mostrar nomes e medidas' },

@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { centerOf, frontOf, furnitureFootprint } from '../model/furniture'
 import type { Furniture, Project } from '../model/schema'
+import { useViewer } from '../store'
 import { furnitureParts, type Finish, type Part } from './furnitureParts'
 import { woodGrainTexture } from './textures'
 import { toMeters } from './units'
@@ -56,7 +57,8 @@ export function FurnitureMeshes({ project }: { project: Project }) {
 
   return (
     // Para o clique, como as paredes: não se abre uma porta através de um armário.
-    <group onClick={(e: ThreeEvent<MouseEvent>) => e.stopPropagation()}>
+    // Quem atravessa os móveis clica no chão através deles.
+    <group onClick={(e: ThreeEvent<MouseEvent>) => !useViewer.getState().passThrough && e.stopPropagation()}>
       {meshes.map(({ finish, geometry }) => (
         <mesh key={finish} geometry={geometry} material={MATERIALS[finish]} castShadow={!NO_SHADOW.includes(finish)} receiveShadow />
       ))}

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { DoorStates } from './model/openings'
 
-export type Settings = { night: boolean; ceiling: boolean; dimensions: boolean; shadows: boolean; furniture: boolean; surroundings: boolean }
+export type Settings = { night: boolean; ceiling: boolean; dimensions: boolean; shadows: boolean; furniture: boolean; surroundings: boolean; passThrough: boolean }
 
 type ViewerState = Settings & {
   /** Andar do apartamento; zero é o térreo. */
@@ -34,6 +34,7 @@ export const useViewer = create<ViewerState>((set) => ({
   shadows: true,
   furniture: true,
   surroundings: true,
+  passThrough: false,
   floor: 0,
   mode: 'orbit',
   startRoom: null,

@@ -57,6 +57,7 @@ export function CameraRig({ project }: { project: Project }) {
   const doors = useViewer((s) => s.doors)
   const hasFurniture = useViewer((s) => s.furniture)
 
+  const passThrough = useViewer((s) => s.passThrough)
   const isHigh = useFloor() > 0
 
   const controls = useRef<OrbitControls | null>(null)
@@ -77,13 +78,20 @@ export function CameraRig({ project }: { project: Project }) {
   const route = useRef<{ points: Point[]; stuck: number; turns: boolean }>({ points: [], stuck: 0, turns: true })
   const marker = useRef<THREE.Mesh>(null)
 
-  const walls = useMemo(
+  const solid = useMemo(
     () => [
       ...obstacles(hasFurniture ? project : { ...project, furniture: [] }, doors),
       // Do primeiro andar para cima não há chão do outro lado.
       ...(isHigh ? outerDoors(project) : []),
     ],
     [project, doors, hasFurniture, isHigh],
+  )
+  /** O que barra o passo. `solid` continua valendo para escolher onde a pessoa aparece: nunca dentro de um armário. */
+  const walls = useMemo(
+    () => (passThrough
+      ? [...obstacles({ ...project, furniture: [] }, doors), ...(isHigh ? outerDoors(project) : [])]
+      : solid),
+    [passThrough, solid, project, doors, isHigh],
   )
   const areas = useMemo(() => roomAreas(project), [project])
 
@@ -146,7 +154,7 @@ export function CameraRig({ project }: { project: Project }) {
     }
 
     const room = project.rooms.find((r) => r.id === startRoom)
-    const start = room ? viewpoint(project, room, walls) : { ...entranceViewpoint(project), distance: Infinity }
+    const start = room ? viewpoint(project, room, solid) : { ...entranceViewpoint(project), distance: Infinity }
     const { position, look } = start
     const pitch = pitchFor(toMeters(start.distance))
     Object.assign(w, { position, yaw: Math.atan2(-look[0], -look[1]), pitch, vx: 0, vz: 0, bob: 0 })
@@ -163,7 +171,7 @@ export function CameraRig({ project }: { project: Project }) {
         set({ ceiling: true })
       },
     }
-  }, [camera, cameraRequest, overview, project, walls])
+  }, [camera, cameraRequest, overview, project, solid])
 
   useEffect(() => {
     // Só um dedo comanda o olhar; o outro pode estar no joystick.
